@@ -2,18 +2,26 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\Role;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\BookingCreateRequest;
 use App\Http\Resources\BookingResource;
+use App\Mail\BookingRefundNoticeMail;
 use App\Models\Therapists\Booking;
 use App\Models\Therapists\States\Booking\BookingCancelled;
 use App\Models\Therapists\States\Booking\BookingCompleted;
+use App\Models\Therapists\States\Booking\BookingConfirmed;
+use App\Models\Therapists\States\Booking\BookingPending;
 use App\Models\Therapists\States\Booking\BookingPendingPayment;
+use App\Models\User;
 use App\Services\BookingService;
 use App\Services\MercadoPagoService;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 
 class BookingController extends Controller
 {
@@ -90,7 +98,10 @@ class BookingController extends Controller
      * POST /api/v1/bookings/{booking}/cancel
      *
      * El cliente cancela su turno (en cualquier estado salvo ya cancelado o
-     * finalizado). No se procesa ningún reembolso.
+     * finalizado). Si el turno estaba pago, se calcula el % a reembolsar
+     * (100% si faltan 24hs o más para el turno, 50% si falta menos) y se
+     * avisa por email al equipo para que lo transfiera manualmente — el
+     * sistema no procesa el reembolso.
      */
     public function cancel(Request $request, Booking $booking): JsonResponse
     {
@@ -106,11 +117,101 @@ class BookingController extends Controller
             return response()->json(['message' => 'No se puede cancelar un turno ya finalizado.'], 422);
         }
 
+        $hasApprovedPayment = $booking->transaction?->hasApprovedPayment() ?? false;
+        $refundPercentage   = $hasApprovedPayment ? $booking->cancellationRefundPercentage() : null;
+        $refundAmount       = $hasApprovedPayment ? round(((float) $booking->price) * $refundPercentage / 100, 2) : null;
+
         $booking->state->transitionTo(BookingCancelled::class);
 
+        if ($hasApprovedPayment) {
+            foreach (User::role(Role::ADMIN)->get() as $admin) {
+                try {
+                    Mail::to($admin->email)->send(
+                        new BookingRefundNoticeMail($booking, $refundPercentage, $refundAmount)
+                    );
+                } catch (\Throwable $e) {
+                    Log::warning('No se pudo enviar el aviso de reembolso al admin', [
+                        'booking_id' => $booking->id,
+                        'admin_id'   => $admin->id,
+                        'error'      => $e->getMessage(),
+                    ]);
+                }
+            }
+
+            $message = "El turno fue cancelado. Se te reembolsará el {$refundPercentage}% del monto abonado (\$" .
+                number_format($refundAmount, 0, ',', '.') .
+                ') de forma manual.';
+        } else {
+            $message = 'El turno fue cancelado.';
+        }
+
         return response()->json([
-            'message' => 'El turno sera cancelado pero el dinero no sera reembolsado',
+            'message' => $message,
             'data'    => BookingResource::make($booking),
+        ]);
+    }
+
+    /**
+     * POST /api/v1/bookings/{booking}/reschedule  { date, start_time }
+     *
+     * El cliente reprograma un turno confirmado y pago. Máximo configurable
+     * de reprogramaciones (panel admin), y la nueva fecha no puede superar
+     * las 24hs posteriores a la fecha ORIGINAL del turno (evita reprogramar
+     * lejos y después cancelar para forzar el 100% de reembolso).
+     */
+    public function reschedule(Request $request, Booking $booking): JsonResponse
+    {
+        if ($booking->user_id !== $request->user()->id) {
+            return response()->json(['message' => 'No autorizado.'], 403);
+        }
+
+        if (! $booking->canBeRescheduled()) {
+            return response()->json([
+                'message' => 'Este turno no se puede reprogramar: tiene que estar confirmado y pago, y no haber alcanzado el máximo de reprogramaciones.',
+            ], 422);
+        }
+
+        $data = $request->validate([
+            'date'       => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
+            'start_time' => ['required', 'date_format:H:i'],
+        ]);
+
+        $slotDuration = $booking->local?->slot_duration_minutes ?? 60;
+
+        $endTime = Carbon::createFromFormat('H:i', $data['start_time'])
+            ->addMinutes($slotDuration)
+            ->format('H:i');
+
+        $newDateTime = Carbon::parse("{$data['date']} {$data['start_time']}");
+
+        if ($newDateTime->gt($booking->maxRescheduleDateTime())) {
+            return response()->json([
+                'message' => 'La nueva fecha no puede ser más de 24 horas posteriores a la fecha original del turno.',
+            ], 422);
+        }
+
+        $tieneConflicto = Booking::where('id', '!=', $booking->id)
+            ->where('therapist_id', $booking->therapist_id)
+            ->whereDate('date', $data['date'])
+            ->where('start_time', '<', $endTime)
+            ->where('end_time', '>', $data['start_time'])
+            ->whereState('state', [BookingPendingPayment::class, BookingPending::class, BookingConfirmed::class])
+            ->exists();
+
+        if ($tieneConflicto) {
+            return response()->json(['message' => 'El horario seleccionado no está disponible.'], 422);
+        }
+
+        $booking->update([
+            'date'             => $data['date'],
+            'start_time'       => $data['start_time'],
+            'end_time'         => $endTime,
+            'reschedule_count' => $booking->reschedule_count + 1,
+        ]);
+
+        return response()->json([
+            'message' => 'Turno reprogramado correctamente.',
+            'data'    => BookingResource::make($booking->fresh()),
         ]);
     }
 }

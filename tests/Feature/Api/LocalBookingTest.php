@@ -129,4 +129,31 @@ class LocalBookingTest extends TestCase
             'especialidad_id' => $especialidadAjena->id,
         ]);
     }
+
+    public function test_el_turno_creado_expone_los_campos_de_reprogramacion_desde_el_arranque()
+    {
+        $local = $this->createLocalWithActiveSubscription();
+        $therapist = $this->createTherapist($local);
+        $especialidad = $this->createEspecialidad($local);
+        $therapist->especialidades()->attach($especialidad->id);
+
+        $client = User::factory()->create();
+        Sanctum::actingAs($client);
+
+        $date = now()->addDay()->toDateString();
+
+        $response = $this->postJson("/api/v1/locals/{$local->id}/bookings", [
+            'masajista_id' => $therapist->id,
+            'especialidad_id' => $especialidad->id,
+            'date' => $date,
+            'start_time' => '10:00',
+        ]);
+
+        $response->assertStatus(201);
+        // Default de la tabla settings: máximo 2, todavía no se reprogramó ninguna vez.
+        $response->assertJsonPath('data.remainingReschedules', 2);
+        $response->assertJsonPath('data.originalDate', $date);
+        $response->assertJsonPath('data.originalStartTime', '10:00');
+        $response->assertJsonPath('data.maxRescheduleAt', fn ($value) => str_starts_with($value, now()->addDay()->addHours(24)->toDateString()));
+    }
 }

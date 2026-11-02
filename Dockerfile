@@ -89,8 +89,8 @@ RUN chown -R www-data:www-data /var/www/html \
     && chmod -R 755 /var/www/html/storage \
     && chmod -R 755 /var/www/html/bootstrap/cache
 
-RUN chmod +x docker/railway/entrypoint.sh
+RUN chmod +x docker/entrypoint.sh
 
 EXPOSE 80
 
-ENTRYPOINT ["/var/www/html/docker/railway/entrypoint.sh"]
+ENTRYPOINT ["/var/www/html/docker/entrypoint.sh"]

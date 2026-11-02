@@ -27,6 +27,12 @@ class BookingResource extends JsonResource
             'endTime'        => $this->end_time,
             'price'          => $this->price,
             'notes'          => $this->notes,
+            'remainingReschedules' => $this->resource->remainingReschedules(),
+            'originalDate'         => $this->original_date,
+            'originalStartTime'    => $this->original_start_time,
+            // Tope para reprogramar: 24hs después de la fecha/hora ORIGINAL del
+            // turno, no de la actual. Útil para limitar el datepicker en el front.
+            'maxRescheduleAt'      => $this->resource->maxRescheduleDateTime()->toIso8601String(),
             'state'          => [
                 'name'        => $this->resource->getRawOriginal('state'),
                 'label'       => $this->resource->state->label(),

@@ -22,18 +22,6 @@ class FileStorageService
         return $file->store($path, $disk);
     }
 
-    /**
-     * Summary of getUrlFile
-     * @param string $path 
-     * @param string $disck not used for now
-     * @return string
-     */
-    public function getUrlFile(string $path, string $disck = 'local'): string
-    {
-        return config('app.url') . Storage::url($path);
-    }
-
-
     public function deleteFile(string $path, string $disk = "local"): bool
     {
         return Storage::disk($disk)->delete($path);

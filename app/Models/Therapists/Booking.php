@@ -6,6 +6,7 @@ use App\Models\Especialidad;
 use App\Models\Local;
 use App\Models\Payments\Transaction;
 use App\Models\Review;
+use App\Models\Setting;
 use App\Models\Therapists\States\Booking\BookingConfirmed;
 use App\Models\Therapists\States\Booking\BookingExpired;
 use App\Models\Therapists\States\Booking\BookingPending;
@@ -30,6 +31,16 @@ class Booking extends Model
     ];
 
     protected $guarded = [];
+
+    protected static function booted(): void
+    {
+        static::creating(function (Booking $booking) {
+            // Ancla inmutable usada para calcular reembolsos y el límite de
+            // reprogramación, aunque la reserva se reprograme más adelante.
+            $booking->original_date ??= $booking->date;
+            $booking->original_start_time ??= $booking->start_time;
+        });
+    }
 
     public function therapist(): BelongsTo
     {
@@ -87,5 +98,56 @@ class Booking extends Model
         return $query
             ->whereState('state', [BookingPendingPayment::class, BookingPending::class, BookingConfirmed::class])
             ->where('date', '>=', Carbon::today()->toDateString());
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // Reprogramación y reembolsos
+    // ──────────────────────────────────────────────────────────────────────────
+
+    public function appointmentDateTime(): Carbon
+    {
+        return Carbon::parse("{$this->date} {$this->start_time}");
+    }
+
+    public function originalAppointmentDateTime(): Carbon
+    {
+        return Carbon::parse("{$this->original_date} {$this->original_start_time}");
+    }
+
+    /**
+     * Porcentaje del monto a reembolsar si se cancela ahora mismo: 100 si faltan
+     * 24hs o más para el turno, 50 si falta menos (incluye el mismo día).
+     */
+    public function cancellationRefundPercentage(): int
+    {
+        return now()->diffInHours($this->appointmentDateTime(), false) >= 24 ? 100 : 50;
+    }
+
+    /**
+     * Última fecha/hora hasta la que se puede mover un turno al reprogramarlo:
+     * 24hs después de la fecha/hora ORIGINAL (no de la actual), para que
+     * reprogramar lejos y después cancelar no sea una forma de forzar el 100%
+     * de reembolso.
+     */
+    public function maxRescheduleDateTime(): Carbon
+    {
+        return $this->originalAppointmentDateTime()->addHours(24);
+    }
+
+    public function maxReschedules(): int
+    {
+        return (int) Setting::get('booking_max_reschedules', '2');
+    }
+
+    public function remainingReschedules(): int
+    {
+        return max(0, $this->maxReschedules() - $this->reschedule_count);
+    }
+
+    public function canBeRescheduled(): bool
+    {
+        return $this->state instanceof BookingConfirmed
+            && ($this->transaction?->hasApprovedPayment() ?? false)
+            && $this->remainingReschedules() > 0;
     }
 }

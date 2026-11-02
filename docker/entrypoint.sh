@@ -3,7 +3,7 @@ set -e
 
 # Sin argumentos: arranca el servicio web (Apache).
 # Con argumentos (ej. "php artisan schedule:work"): los ejecuta en su lugar,
-# para poder usar esta misma imagen como servicio de scheduler/worker en Railway.
+# para poder usar esta misma imagen como servicio de scheduler/worker aparte.
 if [ "$#" -eq 0 ]; then
     PORT="${PORT:-80}"
 

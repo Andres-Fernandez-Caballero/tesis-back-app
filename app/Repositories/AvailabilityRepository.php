@@ -53,26 +53,4 @@ class AvailabilityRepository
             ->orWhereState('state', BookingConfirmed::class)
             ->get();
     }
-
-    /**
-     * Check if an availability range overlaps with an existing one.
-     */
-    public function availabilityOverlaps(
-        int $therapistId,
-        int $dayOfWeekIso,
-        string $startTime,
-        string $endTime,
-        ?int $ignoreId = null
-    ): bool {
-        return Availability::query()
-            ->where('therapist_id', $therapistId)
-            ->whereJsonContains('day_of_week', $dayOfWeekIso)
-            ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
-            ->where(function ($query) use ($startTime, $endTime) {
-                $query
-                    ->where('start_time', '<', $endTime)
-                    ->where('end_time', '>', $startTime);
-            })
-            ->exists();
-    }
 }

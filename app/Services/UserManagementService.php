@@ -5,8 +5,6 @@ namespace App\Services;
 use App\Models\Users\UserData;
 use App\Repositories\UserRepository;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 
 class UserManagementService
@@ -61,11 +59,6 @@ class UserManagementService
         );
 
         return $this->userRepository->findById($userId);
-    }
-
-    public function deleteProfile(int $userId)
-    {
-        return $this->userRepository->delete($userId);
     }
 
     public function unBanUsers()
