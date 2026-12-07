@@ -25,7 +25,7 @@ class MercadoPagoService
 {
     public function __construct()
     {
-        MercadoPagoConfig::setAccessToken(config('mercadopago.access_token'));
+        MercadoPagoConfig::setAccessToken((string) config('mercadopago.access_token'));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -35,7 +35,7 @@ class MercadoPagoService
 
     public function createPreference(Booking $booking, string $platform = 'web'): array
     {
-        MercadoPagoConfig::setAccessToken(env('MP_ACCESS_TOKEN'));
+        MercadoPagoConfig::setAccessToken((string) config('mercadopago.access_token'));
 
         $mobileScheme = config('mercadopago.mobile_scheme', 'bodyfix');
         $bookingId    = $booking->id;
@@ -52,9 +52,9 @@ class MercadoPagoService
             // back_url apunta al backend (siempre público) que luego redirige al frontend.
             // Esto evita que MP rechace URLs de localhost en desarrollo.
             $backUrls = [
-                'success' => route('payments.mp-return', ['status' => 'success', 'booking_id' => $bookingId]),
-                'failure' => route('payments.mp-return', ['status' => 'failure', 'booking_id' => $bookingId]),
-                'pending' => route('payments.mp-return', ['status' => 'pending', 'booking_id' => $bookingId]),
+                'success' => $this->publicRoute('payments.mp-return', ['status' => 'success', 'booking_id' => $bookingId]),
+                'failure' => $this->publicRoute('payments.mp-return', ['status' => 'failure', 'booking_id' => $bookingId]),
+                'pending' => $this->publicRoute('payments.mp-return', ['status' => 'pending', 'booking_id' => $bookingId]),
             ];
         }
 
@@ -66,7 +66,7 @@ class MercadoPagoService
                 'unit_price'  => (float) $booking->transaction->amount,
                 'currency_id' => 'ARS',
             ]],
-            'notification_url'   => route('payments.webhook.mercado-pago'),
+            'notification_url'   => $this->publicRoute('payments.webhook.mercado-pago'),
             'external_reference' => (string) $bookingId,
             'back_urls'          => $backUrls,
             'auto_return'        => 'approved',
@@ -218,14 +218,14 @@ class MercadoPagoService
 
     public function createSubscriptionPreference(SubscriptionPayment $payment): array
     {
-        MercadoPagoConfig::setAccessToken(env('MP_ACCESS_TOKEN'));
+        MercadoPagoConfig::setAccessToken((string) config('mercadopago.access_token'));
 
         $subscriptionId = $payment->subscription_id;
 
         $backUrls = [
-            'success' => route('subscriptions.mp-return', ['status' => 'success', 'subscription_id' => $subscriptionId]),
-            'failure' => route('subscriptions.mp-return', ['status' => 'failure', 'subscription_id' => $subscriptionId]),
-            'pending' => route('subscriptions.mp-return', ['status' => 'pending', 'subscription_id' => $subscriptionId]),
+            'success' => $this->publicRoute('subscriptions.mp-return', ['status' => 'success', 'subscription_id' => $subscriptionId]),
+            'failure' => $this->publicRoute('subscriptions.mp-return', ['status' => 'failure', 'subscription_id' => $subscriptionId]),
+            'pending' => $this->publicRoute('subscriptions.mp-return', ['status' => 'pending', 'subscription_id' => $subscriptionId]),
         ];
 
         $payload = [
@@ -236,7 +236,7 @@ class MercadoPagoService
                 'unit_price'  => (float) $payment->amount,
                 'currency_id' => 'ARS',
             ]],
-            'notification_url'   => route('subscriptions.webhook.mercado-pago'),
+            'notification_url'   => $this->publicRoute('subscriptions.webhook.mercado-pago'),
             'external_reference' => (string) $subscriptionId,
             'back_urls'          => $backUrls,
             'auto_return'        => 'approved',
@@ -296,5 +296,19 @@ class MercadoPagoService
                 body: 'Tu suscripción fue activada correctamente. ¡Gracias por confiar en BodyFix!'
             )
         );
+    }
+
+    /**
+     * URL absoluta de una ruta usando MP_PUBLIC_URL si está configurada, para
+     * que Mercado Pago pueda alcanzar el webhook aunque el request haya
+     * llegado por localhost o por la IP de la red local.
+     */
+    public function publicRoute(string $name, array $parameters = []): string
+    {
+        $base = rtrim((string) config('mercadopago.public_url'), '/');
+
+        return $base !== ''
+            ? $base . route($name, $parameters, false)
+            : route($name, $parameters);
     }
 }

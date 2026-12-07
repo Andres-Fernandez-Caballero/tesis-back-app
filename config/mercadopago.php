@@ -41,4 +41,11 @@ return [
 
     'mobile_scheme' => env('MOBILE_APP_SCHEME', 'bodyfix'),
 
+    /*
+    | URL pública base (p. ej. dominio de ngrok en desarrollo) para las URLs que
+    | se le pasan a Mercado Pago (notification_url y back_urls web). Si está
+    | vacía se usa route() normal, que toma el host del request actual.
+    */
+    'public_url' => env('MP_PUBLIC_URL'),
+
 ];
