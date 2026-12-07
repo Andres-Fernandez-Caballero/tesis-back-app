@@ -11,8 +11,8 @@ Route::middleware('guest')->group(function () {
     Volt::route('register/client', 'auth.registerClient')
         ->name('register.client');
 
-    Volt::route('register/therapist', 'auth.registerTherapist')
-        ->name('register.therapist');
+    // (Se eliminó la página pública register/therapist: cualquiera podía crearse
+    // una cuenta de masajista con acceso a /app. Los masajistas los da de alta el local.)
 
     Volt::route('forgot-password', 'auth.forgot-password')
         ->name('password.request');
