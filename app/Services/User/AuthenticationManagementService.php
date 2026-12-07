@@ -54,15 +54,4 @@ class AuthenticationManagementService
 
         return Auth::user()->createToken('auth_token')->plainTextToken;
     }
-
-    public function sendResetPasswordLink(array $data)
-    {
-        $user = $this->userRepository->findByEmail($data['email']);
-        if (!$user) {
-            abort(404, 'User not found');
-        }
-
-        // Logic to send reset password link
-        return true;
-    }
 }

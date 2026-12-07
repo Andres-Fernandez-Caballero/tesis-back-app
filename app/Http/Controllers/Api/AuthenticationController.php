@@ -8,8 +8,10 @@ use App\Http\Requests\Users\ForgotPasswordRequest;
 use App\Http\Requests\Users\LoginRequest;
 use App\Http\Requests\Users\RegisterUserClientRequest;
 use App\Http\Requests\Users\RegisterUserTherapistRequest;
+use App\Http\Requests\Users\ResetPasswordRequest;
 use App\Http\Resources\UserLoguedResource;
 use App\Services\User\AuthenticationManagementService;
+use App\Services\User\PasswordResetCodeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -79,9 +81,33 @@ class AuthenticationController extends Controller
         $request->user()->currentAccessToken()->delete();
         return response()->json(['message' => 'logout ok'], 200);
     }
-    public function forgotPassword(ForgotPasswordRequest $request): JsonResponse
+
+    /**
+     * CU004: envía por mail un código de 6 dígitos para recuperar la contraseña.
+     * Responde siempre lo mismo para no revelar qué emails están registrados.
+     */
+    public function forgotPassword(ForgotPasswordRequest $request, PasswordResetCodeService $passwordResetCodes): JsonResponse
     {
-        $this->service->sendResetPasswordLink($request->validated());
-        return response()->json(['message' => 'Password reset link sent']);
+        $passwordResetCodes->sendCode($request->validated('email'));
+
+        return response()->json([
+            'message' => 'Si el email está registrado, te enviamos un código para recuperar tu contraseña.',
+        ]);
+    }
+
+    /**
+     * CU004: cambia la contraseña con el código recibido por mail y revoca los tokens existentes.
+     */
+    public function resetPassword(ResetPasswordRequest $request, PasswordResetCodeService $passwordResetCodes): JsonResponse
+    {
+        $passwordResetCodes->resetPassword(
+            $request->validated('email'),
+            $request->validated('code'),
+            $request->validated('password'),
+        );
+
+        return response()->json([
+            'message' => 'Tu contraseña se actualizó. Ya podés iniciar sesión con la nueva.',
+        ]);
     }
 }
