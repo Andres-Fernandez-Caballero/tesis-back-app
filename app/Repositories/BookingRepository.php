@@ -25,7 +25,7 @@ class BookingRepository
 
     public function getByClientId(int $clientId, int $pagination = 10)
     {
-        $query = Booking::with(['therapist.user', 'annuncement', 'local', 'especialidad', 'review'])
+        $query = Booking::with(['therapist.user', 'annuncement', 'local', 'especialidad', 'review', 'transaction'])
             ->where('user_id', $clientId)
             ->orderByDesc('created_at');
         if ($pagination) {

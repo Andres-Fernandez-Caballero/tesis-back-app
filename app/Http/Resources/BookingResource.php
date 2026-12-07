@@ -28,6 +28,12 @@ class BookingResource extends JsonResource
             'price'          => $this->price,
             'notes'          => $this->notes,
             'remainingReschedules' => $this->resource->remainingReschedules(),
+            // R4: la app usa esto para mostrar/deshabilitar "Reprogramar" sin
+            // recalcular. Motivo: 'estado' | 'sin_reprogramaciones' | 'menos_de_24hs' | null.
+            'canReschedule'           => $this->resource->canBeRescheduled(),
+            'rescheduleBlockedReason' => $this->resource->rescheduleBlockedReason(),
+            // Hasta cuándo se puede pedir la reprogramación (24 hs antes del turno).
+            'rescheduleDeadlineAt'    => $this->resource->rescheduleDeadline()->toIso8601String(),
             'originalDate'         => $this->original_date,
             'originalStartTime'    => $this->original_start_time,
             // Tope para reprogramar: 24hs después de la fecha/hora ORIGINAL del

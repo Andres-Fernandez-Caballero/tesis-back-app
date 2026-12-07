@@ -8,7 +8,6 @@ use App\Models\Payments\Transaction;
 use App\Models\Review;
 use App\Models\Setting;
 use App\Models\Therapists\States\Booking\BookingConfirmed;
-use App\Models\Therapists\States\Booking\BookingExpired;
 use App\Models\Therapists\States\Booking\BookingPending;
 use App\Models\Therapists\States\Booking\BookingPendingPayment;
 use App\Models\Therapists\States\Booking\BookingState;
@@ -24,6 +23,7 @@ class Booking extends Model
 {
     /** @use HasFactory<\Database\Factories\Therapists\BookingFactory> */
     use HasFactory;
+
     use HasStates;
 
     protected $casts = [
@@ -134,9 +134,23 @@ class Booking extends Model
         return $this->originalAppointmentDateTime()->addHours(24);
     }
 
+    /** Motivos por los que un turno no se puede reprogramar (los expone la API). */
+    public const RESCHEDULE_BLOCKED_STATE = 'estado';
+
+    public const RESCHEDULE_BLOCKED_NO_REMAINING = 'sin_reprogramaciones';
+
+    public const RESCHEDULE_BLOCKED_LESS_THAN_24HS = 'menos_de_24hs';
+
+    /** Anticipación mínima (en horas) para reprogramar un turno (R4). */
+    public const RESCHEDULE_MIN_HOURS_BEFORE = 24;
+
+    /**
+     * Máximo de reprogramaciones por turno. R4: el cliente puede reagendar una
+     * sola vez; el admin lo puede cambiar desde Admin > Configuración de turnos.
+     */
     public function maxReschedules(): int
     {
-        return (int) Setting::get('booking_max_reschedules', '2');
+        return (int) Setting::get('booking_max_reschedules', '1');
     }
 
     public function remainingReschedules(): int
@@ -144,10 +158,40 @@ class Booking extends Model
         return max(0, $this->maxReschedules() - $this->reschedule_count);
     }
 
+    /**
+     * Fecha/hora límite para pedir la reprogramación: 24 hs antes del turno
+     * (de la fecha ACTUAL del turno). Exactamente 24 hs antes todavía se puede.
+     */
+    public function rescheduleDeadline(): Carbon
+    {
+        return $this->appointmentDateTime()->subHours(self::RESCHEDULE_MIN_HOURS_BEFORE);
+    }
+
+    /**
+     * Motivo por el que el turno no se puede reprogramar ahora mismo, o null si
+     * se puede: 'estado' (no está confirmado y pago), 'sin_reprogramaciones'
+     * (ya usó las permitidas) o 'menos_de_24hs' (R4).
+     */
+    public function rescheduleBlockedReason(): ?string
+    {
+        if (! ($this->state instanceof BookingConfirmed)
+            || ! ($this->transaction?->hasApprovedPayment() ?? false)) {
+            return self::RESCHEDULE_BLOCKED_STATE;
+        }
+
+        if ($this->remainingReschedules() <= 0) {
+            return self::RESCHEDULE_BLOCKED_NO_REMAINING;
+        }
+
+        if (now()->gt($this->rescheduleDeadline())) {
+            return self::RESCHEDULE_BLOCKED_LESS_THAN_24HS;
+        }
+
+        return null;
+    }
+
     public function canBeRescheduled(): bool
     {
-        return $this->state instanceof BookingConfirmed
-            && ($this->transaction?->hasApprovedPayment() ?? false)
-            && $this->remainingReschedules() > 0;
+        return $this->rescheduleBlockedReason() === null;
     }
 }

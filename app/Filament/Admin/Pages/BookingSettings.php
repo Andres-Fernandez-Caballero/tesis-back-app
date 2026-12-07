@@ -26,7 +26,7 @@ class BookingSettings extends Page implements HasForms
         return $form
             ->schema([
                 Forms\Components\Section::make('Reprogramación de turnos')
-                    ->description('Controla cuántas veces puede reprogramarse un mismo turno.')
+                    ->description('Controla cuántas veces puede reprogramarse un mismo turno. Regla del negocio (R4): una sola vez y con al menos 24 hs de anticipación.')
                     ->schema([
                         Forms\Components\TextInput::make('booking_max_reschedules')
                             ->label('Máximo de reprogramaciones por turno')
@@ -42,7 +42,7 @@ class BookingSettings extends Page implements HasForms
     public function mount(): void
     {
         $this->form->fill([
-            'booking_max_reschedules' => (int) Setting::get('booking_max_reschedules', '2'),
+            'booking_max_reschedules' => (int) Setting::get('booking_max_reschedules', '1'),
         ]);
     }
 

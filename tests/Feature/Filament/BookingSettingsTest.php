@@ -27,7 +27,7 @@ class BookingSettingsTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         Livewire::test(BookingSettings::class)
-            ->assertFormSet(['booking_max_reschedules' => 2])
+            ->assertFormSet(['booking_max_reschedules' => 1])
             ->fillForm(['booking_max_reschedules' => 4])
             ->call('save')
             ->assertHasNoFormErrors();
@@ -63,6 +63,6 @@ class BookingSettingsTest extends TestCase
             ->assertHasFormErrors(['booking_max_reschedules']);
 
         // No se tocó el valor original.
-        $this->assertEquals('2', Setting::get('booking_max_reschedules'));
+        $this->assertEquals('1', Setting::get('booking_max_reschedules'));
     }
 }

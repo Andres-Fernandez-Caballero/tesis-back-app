@@ -150,8 +150,8 @@ class LocalBookingTest extends TestCase
         ]);
 
         $response->assertStatus(201);
-        // Default de la tabla settings: máximo 2, todavía no se reprogramó ninguna vez.
-        $response->assertJsonPath('data.remainingReschedules', 2);
+        // R4: default de la tabla settings = 1, todavía no se reprogramó ninguna vez.
+        $response->assertJsonPath('data.remainingReschedules', 1);
         $response->assertJsonPath('data.originalDate', $date);
         $response->assertJsonPath('data.originalStartTime', '10:00');
         $response->assertJsonPath('data.maxRescheduleAt', fn ($value) => str_starts_with($value, now()->addDay()->addHours(24)->toDateString()));

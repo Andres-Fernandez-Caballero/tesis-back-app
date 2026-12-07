@@ -156,8 +156,9 @@ class BookingController extends Controller
     /**
      * POST /api/v1/bookings/{booking}/reschedule  { date, start_time }
      *
-     * El cliente reprograma un turno confirmado y pago. Máximo configurable
-     * de reprogramaciones (panel admin), y la nueva fecha no puede superar
+     * El cliente reprograma un turno confirmado y pago (R4): una sola vez por
+     * defecto (configurable en el panel admin), solo si faltan 24 hs o más
+     * para el turno, y la nueva fecha no puede superar
      * las 24hs posteriores a la fecha ORIGINAL del turno (evita reprogramar
      * lejos y después cancelar para forzar el 100% de reembolso).
      */
@@ -167,9 +168,16 @@ class BookingController extends Controller
             return response()->json(['message' => 'No autorizado.'], 403);
         }
 
-        if (! $booking->canBeRescheduled()) {
+        if ($reason = $booking->rescheduleBlockedReason()) {
             return response()->json([
-                'message' => 'Este turno no se puede reprogramar: tiene que estar confirmado y pago, y no haber alcanzado el máximo de reprogramaciones.',
+                'message' => match ($reason) {
+                    Booking::RESCHEDULE_BLOCKED_NO_REMAINING => $booking->maxReschedules() === 1
+                        ? 'Ya usaste tu reprogramación para este turno.'
+                        : 'Ya usaste todas las reprogramaciones permitidas para este turno.',
+                    Booking::RESCHEDULE_BLOCKED_LESS_THAN_24HS => 'Solo podés reprogramar con al menos 24 hs de anticipación.',
+                    default => 'Este turno no se puede reprogramar: tiene que estar confirmado y pago.',
+                },
+                'reason' => $reason,
             ], 422);
         }
 
@@ -185,6 +193,12 @@ class BookingController extends Controller
             ->format('H:i');
 
         $newDateTime = Carbon::parse("{$data['date']} {$data['start_time']}");
+
+        if ($newDateTime->lte(now())) {
+            return response()->json([
+                'message' => 'Elegí un horario que todavía no haya pasado.',
+            ], 422);
+        }
 
         if ($newDateTime->gt($booking->maxRescheduleDateTime())) {
             return response()->json([
