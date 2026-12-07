@@ -218,33 +218,53 @@ class CalendarioLocalWidget extends FullCalendarWidget
                     Notification::make()->title('Turno completado')->success()->send();
                 }),
 
-            // Cancelar — Pending/Confirmed → Cancelled
+            // Cancelar — usa el mismo servicio que "Turnos" (R1: reembolso 100%,
+            // CU014: motivo obligatorio, avisos al cliente y al masajista,
+            // y no se puede cancelar un turno que ya empezó)
             Action::make('cancelar')
                 ->label('Cancelar turno')
                 ->color('danger')
                 ->icon('heroicon-o-x-circle')
                 ->requiresConfirmation()
                 ->modalHeading('Cancelar turno')
-                ->modalDescription('¿Estás seguro de que querés cancelar este turno?')
+                ->modalDescription('Si el cliente abonó el turno se le reembolsará el 100% por Mercado Pago. Se avisará al cliente y al masajista.')
+                ->form([
+                    \Filament\Forms\Components\Textarea::make('reason')
+                        ->label('Motivo de la cancelación')
+                        ->helperText('Se le enviará al cliente junto con el aviso de cancelación.')
+                        ->required()
+                        ->minLength(10)
+                        ->maxLength(500)
+                        ->rows(3),
+                ])
                 ->visible(fn () => isset($this->record)
                     && $this->record instanceof Booking
                     && ($this->record->state instanceof BookingPending
-                        || $this->record->state instanceof BookingConfirmed))
-                ->action(function (): void {
+                        || $this->record->state instanceof BookingConfirmed)
+                    && ! $this->record->hasStarted())
+                ->action(function (array $data): void {
                     /** @var Booking $booking */
                     $booking = $this->record;
-                    $booking->state->transitionTo(BookingCancelled::class);
-                    $this->refreshRecords();
 
-                    if ($booking->user) {
-                        app(NotificationService::class)->send(
-                            $booking->user,
-                            'Turno cancelado',
-                            "Tu turno del {$booking->date} fue cancelado.",
-                        );
+                    try {
+                        $result = app(\App\Services\Bookings\BookingCancellationService::class)
+                            ->cancel($booking, \App\Enums\BookingCancelledBy::LOCAL, $data['reason'] ?? null);
+                    } catch (\App\Services\Bookings\BookingNotCancellableException $e) {
+                        Notification::make()->title($e->getMessage())->danger()->send();
+
+                        return;
                     }
 
-                    Notification::make()->title('Turno cancelado')->warning()->send();
+                    $this->refreshRecords();
+
+                    Notification::make()
+                        ->title(match (true) {
+                            $result->refunded() => 'Turno cancelado y reembolso emitido',
+                            $result->failed()   => 'Turno cancelado (el reembolso falló: se avisó al administrador)',
+                            default             => 'Turno cancelado',
+                        })
+                        ->color($result->failed() ? 'danger' : 'warning')
+                        ->send();
                 }),
         ];
     }
