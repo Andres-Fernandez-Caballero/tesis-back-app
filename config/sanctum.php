@@ -46,7 +46,8 @@ return [
     |
     */
 
-    'expiration' => null,
+    // Auditoría B5: los tokens de la app vencen a los 30 días (en minutos).
+    'expiration' => (int) env('SANCTUM_EXPIRATION', 43200),
 
     /*
     |--------------------------------------------------------------------------

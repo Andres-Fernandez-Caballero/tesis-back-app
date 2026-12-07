@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('bookings')->group(function () {
     Route::middleware('auth:sanctum')->group(function () {
+        // @deprecated (M6): responde 410, usar POST /locals/{local}/bookings
         Route::post('/', [BookingController::class, 'store'])->name('bookings.store');
         Route::get('/client', [BookingController::class, 'showClientBookings'])->name('bookings.client');
         Route::post('/{booking}/review', [ReviewController::class, 'store'])->name('bookings.review.store');

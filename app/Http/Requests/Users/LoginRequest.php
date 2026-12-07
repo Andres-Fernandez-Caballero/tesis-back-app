@@ -23,7 +23,8 @@ class LoginRequest extends FormRequest
     {
         return [
             "email"=> "required|email",
-            "password"=> "min:6|required",
+            // Sin mínimo: hay usuarios existentes con contraseñas de 6 caracteres.
+            "password"=> "required|string",
         ];
     }
 }

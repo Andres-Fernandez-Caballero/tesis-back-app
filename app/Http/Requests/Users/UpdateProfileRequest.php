@@ -18,7 +18,7 @@ class UpdateProfileRequest extends FormRequest
             'name'             => 'required|string|max:255',
             'email'            => 'required|email|unique:users,email,' . $this->user()->id,
             'current_password' => 'nullable|string',
-            'password'         => 'nullable|min:6|confirmed',
+            'password'         => 'nullable|string|min:8|confirmed',
         ];
     }
 
@@ -30,7 +30,7 @@ class UpdateProfileRequest extends FormRequest
             'email.required'     => 'El correo electrónico es obligatorio.',
             'email.email'        => 'El correo electrónico no tiene un formato válido.',
             'email.unique'       => 'Ese correo electrónico ya está registrado por otra cuenta.',
-            'password.min'       => 'La nueva contraseña debe tener al menos 6 caracteres.',
+            'password.min'       => 'La nueva contraseña debe tener al menos 8 caracteres.',
             'password.confirmed' => 'Las contraseñas no coinciden.',
         ];
     }
@@ -38,11 +38,17 @@ class UpdateProfileRequest extends FormRequest
     public function withValidator($validator): void
     {
         $validator->after(function ($validator) {
-            if ($this->filled('password')) {
+            // Cambiar la contraseña o el email exige confirmar la contraseña actual (auditoría B5).
+            $cambiaEmail = $this->filled('email')
+                && strcasecmp(trim((string) $this->input('email')), (string) $this->user()->email) !== 0;
+
+            if ($this->filled('password') || $cambiaEmail) {
                 if (!$this->filled('current_password')) {
                     $validator->errors()->add(
                         'current_password',
-                        'Debés ingresar tu contraseña actual para poder cambiarla.'
+                        $this->filled('password')
+                            ? 'Debés ingresar tu contraseña actual para poder cambiarla.'
+                            : 'Debés ingresar tu contraseña actual para cambiar el email.'
                     );
                     return;
                 }

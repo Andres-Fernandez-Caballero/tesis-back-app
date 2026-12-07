@@ -9,9 +9,9 @@ Route::prefix('auth')
     Route::post('register/client', [AuthenticationController::class, 'registerClient'])
         ->middleware('throttle:10,1,register')
         ->name('auth.register.client');
-    
-    // @deprecated, use register/client instead
-    Route::post('register/therapist', [AuthenticationController::class, 'registerTherapist'])->name('auth.register.therapist');
+
+    // register/therapist eliminado (auditoría): era público y creaba cuentas con rol
+    // masajista que entraban a /app. Los masajistas los da de alta el local (CU014).
     
     // Límite de intentos: evita fuerza bruta sobre contraseñas y abuso del mail de recuperación
     Route::post('/login', [AuthenticationController::class, 'login'])

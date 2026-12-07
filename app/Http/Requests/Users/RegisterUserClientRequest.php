@@ -20,7 +20,7 @@ class RegisterUserClientRequest extends FormRequest
             'birth_date' => 'required|date_format:Y-m-d',
             'gender'     => 'required|in:male,female,other',
             'email'      => 'required|email|unique:users,email',
-            'password'   => 'required|min:6|confirmed',
+            'password'   => 'required|string|min:8|confirmed',
         ];
     }
 
@@ -40,7 +40,7 @@ class RegisterUserClientRequest extends FormRequest
             'email.email'            => 'El correo electrónico no tiene un formato válido.',
             'email.unique'           => 'Ese correo electrónico ya está registrado.',
             'password.required'      => 'La contraseña es obligatoria.',
-            'password.min'           => 'La contraseña debe tener al menos 6 caracteres.',
+            'password.min'           => 'La contraseña debe tener al menos 8 caracteres.',
             'password.confirmed'     => 'Las contraseñas no coinciden.',
         ];
     }
