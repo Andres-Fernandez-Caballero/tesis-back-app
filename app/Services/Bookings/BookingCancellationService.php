@@ -30,13 +30,28 @@ use Illuminate\Support\Facades\Mail;
  * - R2/R3: si cancela el cliente, 100% con 24 hs o más de anticipación y 50% con menos.
  * - Pago aprobado tarde para un horario ocupado (M1): el sistema devuelve el 100%.
  *
+ * - CU007: un turno cuya fecha/hora ya llegó no lo pueden cancelar el cliente, el
+ *   local ni el masajista (para eso están "finalizar" y la expiración automática).
+ *   Solo el sistema puede (pago tardío de un turno ya pasado).
+ * - CU014 2A: se guarda quién canceló y el motivo (obligatorio desde el panel,
+ *   opcional para el cliente) y el motivo va en los avisos ("Motivo: ...").
+ *
  * El turno se cancela siempre, aunque el reembolso falle: en ese caso queda el
  * intento registrado en payment_refunds y se avisa a los admins para hacerlo a mano.
  */
 class BookingCancellationService
 {
-    public function cancel(Booking $booking, BookingCancelledBy $by): BookingCancellationResult
+    /**
+     * @throws BookingNotCancellableException si el turno ya empezó y no cancela el sistema.
+     */
+    public function cancel(Booking $booking, BookingCancelledBy $by, ?string $reason = null): BookingCancellationResult
     {
+        if ($by !== BookingCancelledBy::SYSTEM && $booking->hasStarted()) {
+            throw BookingNotCancellableException::alreadyStarted();
+        }
+
+        $reason = filled($reason) ? trim($reason) : null;
+
         $booking->loadMissing(['user', 'local.user', 'therapist.user', 'especialidad', 'transaction']);
 
         // Solo se avisa al local / masajista de turnos que realmente tenían agendados.
@@ -52,6 +67,10 @@ class BookingCancellationService
 
         // Primero se cancela: la cancelación no se pierde aunque MP falle después.
         if (! ($booking->state instanceof BookingCancelled || $booking->state instanceof BookingExpired)) {
+            $booking->forceFill([
+                'cancelled_by' => $by,
+                'cancellation_reason' => $reason,
+            ]);
             $booking->state->transitionTo(BookingCancelled::class);
         }
 
@@ -59,7 +78,7 @@ class BookingCancellationService
             ? $this->refund($booking, $payment, $percentage, $amount, $by)
             : BookingCancellationResult::withoutPayment();
 
-        $this->notifyParties($booking, $by, $result, $wasScheduled);
+        $this->notifyParties($booking, $by, $result, $wasScheduled, $reason);
 
         return $result;
     }
@@ -156,8 +175,10 @@ class BookingCancellationService
     // Avisos (UserNotification: mail + base de datos + push)
     // ─────────────────────────────────────────────────────────────────────────
 
-    private function notifyParties(Booking $booking, BookingCancelledBy $by, BookingCancellationResult $result, bool $wasScheduled): void
+    private function notifyParties(Booking $booking, BookingCancelledBy $by, BookingCancellationResult $result, bool $wasScheduled, ?string $reason = null): void
     {
+        $motivo = $this->reasonSentence($reason);
+
         $owner = $booking->local?->user;
         $therapistUser = $booking->therapist?->user;
         $when = "del {$booking->displayDate()} a las {$booking->displayStartTime()}";
@@ -169,24 +190,24 @@ class BookingCancellationService
                 if ($wasScheduled) {
                     $this->notifyMany([$owner, $therapistUser], new UserNotification(
                         title: 'Turno cancelado por el cliente',
-                        body: "{$clientName} canceló su turno {$when}{$this->serviceSuffix($booking)}. El horario quedó libre.",
+                        body: "{$clientName} canceló su turno {$when}{$this->serviceSuffix($booking)}. El horario quedó libre.{$motivo}",
                     ));
                 }
                 break;
 
             case BookingCancelledBy::LOCAL:
-                $this->notifyMany([$booking->user], $this->clientNotice($booking, $by, $result));
+                $this->notifyMany([$booking->user], $this->clientNotice($booking, $by, $result, $reason));
                 $this->notifyMany([$therapistUser], new UserNotification(
                     title: 'Turno cancelado por el local',
-                    body: "El local canceló el turno {$when} con {$clientName}.",
+                    body: "El local canceló el turno {$when} con {$clientName}.{$motivo}",
                 ));
                 break;
 
             case BookingCancelledBy::THERAPIST:
-                $this->notifyMany([$booking->user], $this->clientNotice($booking, $by, $result));
+                $this->notifyMany([$booking->user], $this->clientNotice($booking, $by, $result, $reason));
                 $this->notifyMany([$owner], new UserNotification(
                     title: 'Turno cancelado por el masajista',
-                    body: "{$this->therapistName($booking)} canceló el turno {$when} con {$clientName}.",
+                    body: "{$this->therapistName($booking)} canceló el turno {$when} con {$clientName}.{$motivo}",
                 ));
                 break;
 
@@ -202,9 +223,11 @@ class BookingCancellationService
         }
     }
 
-    private function clientNotice(Booking $booking, BookingCancelledBy $by, BookingCancellationResult $result): UserNotification
+    private function clientNotice(Booking $booking, BookingCancelledBy $by, BookingCancellationResult $result, ?string $reason = null): UserNotification
     {
         $body = "Tu turno del {$booking->displayDate()} fue cancelado por {$by->label()}.";
+
+        $body .= $this->reasonSentence($reason);
 
         if ($result->refunded()) {
             $body .= " Te reembolsamos el 100% del pago ({$result->formattedAmount()}) por Mercado Pago; puede demorar unos días hábiles en verse reflejado.";
@@ -232,6 +255,12 @@ class BookingCancellationService
                 ]);
             }
         }
+    }
+
+    /** " Motivo: ...." con un único punto final, o vacío si no hay motivo. */
+    private function reasonSentence(?string $reason): string
+    {
+        return $reason ? ' Motivo: '.rtrim($reason, ' .').'.' : '';
     }
 
     private function clientName(Booking $booking): string

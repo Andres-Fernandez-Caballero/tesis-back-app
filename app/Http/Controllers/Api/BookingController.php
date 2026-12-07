@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\BookingCancelledBy;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\BookingCreateRequest;
 use App\Http\Resources\BookingResource;
 use App\Models\Therapists\Booking;
 use App\Models\Therapists\States\Booking\BookingCancelled;
@@ -14,6 +13,7 @@ use App\Models\Therapists\States\Booking\BookingPending;
 use App\Models\Therapists\States\Booking\BookingPendingPayment;
 use App\Services\BookingService;
 use App\Services\Bookings\BookingCancellationService;
+use App\Services\Bookings\BookingNotCancellableException;
 use App\Services\MercadoPagoService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -26,14 +26,18 @@ class BookingController extends Controller
         private readonly BookingService $service
     ) {}
 
-    public function store(BookingCreateRequest $request)
+    /**
+     * POST /api/v1/bookings — @deprecated (auditoría M6).
+     *
+     * Era el flujo viejo de "anuncios": creaba turnos sin chequear suscripción del
+     * local, conflictos de horario ni estado del masajista. La app ya no lo usa;
+     * las reservas se crean por POST /api/v1/locals/{local}/bookings (CU008).
+     */
+    public function store(): JsonResponse
     {
-        $data = $request->validated();
-
-        $client = $request->user();
-        $booking = $this->service->createBooking($data, $client);
-
-        return response()->json(BookingResource::make($booking), 201);
+        return response()->json([
+            'message' => 'Este endpoint ya no existe. Usá /locals/{local}/bookings.',
+        ], 410);
     }
 
     public function index(Request $request)
@@ -97,7 +101,8 @@ class BookingController extends Controller
      * POST /api/v1/bookings/{booking}/cancel
      *
      * El cliente cancela su turno (en cualquier estado salvo ya cancelado o
-     * finalizado). Si el turno estaba pago se reembolsa automáticamente por
+     * finalizado, y siempre que la fecha/hora del turno no haya llegado).
+     * Puede mandar un motivo opcional { reason } (máx. 500). Si el turno estaba pago se reembolsa automáticamente por
      * Mercado Pago el 100% (faltan 24 hs o más) o el 50% (falta menos). Si
      * MP rechaza el reembolso, el turno igual queda cancelado y se avisa por
      * email a los admins para hacerlo a mano. Se notifica al local y al
@@ -117,9 +122,21 @@ class BookingController extends Controller
             return response()->json(['message' => 'No se puede cancelar un turno ya finalizado.'], 422);
         }
 
+        // CU014 2A: motivo opcional del cliente (se guarda y se avisa al local y al masajista).
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'max:500'],
+        ], [
+            'reason.max' => 'El motivo no puede superar los 500 caracteres.',
+        ]);
+
         // R2/R3: 100% con 24 hs o más de anticipación, 50% con menos; el
         // reembolso se pide solo a Mercado Pago (si falla, se avisa al admin).
-        $result = $cancellation->cancel($booking, BookingCancelledBy::CLIENT);
+        // CU007: si el turno ya pasó no se puede cancelar.
+        try {
+            $result = $cancellation->cancel($booking, BookingCancelledBy::CLIENT, $validated['reason'] ?? null);
+        } catch (BookingNotCancellableException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
 
         $message = match (true) {
             $result->refunded() => "El turno fue cancelado. Te reembolsamos el {$result->percentage}% del monto abonado ({$result->formattedAmount()}) por Mercado Pago. Puede demorar unos días hábiles en verse reflejado.",

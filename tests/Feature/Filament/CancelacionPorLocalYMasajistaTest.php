@@ -57,7 +57,7 @@ class CancelacionPorLocalYMasajistaTest extends TestCase
         $this->actingAsPanel($this->owner);
 
         Livewire::test(ListSolicitudesPendientes::class)
-            ->callTableAction('cancelar', $booking)
+            ->callTableAction('cancelar', $booking, data: ['reason' => 'Motivo de prueba de la cancelación.'])
             ->assertNotified('Turno cancelado y reembolso emitido');
 
         $this->assertSame([['777001', null]], $calls->getArrayCopy());
@@ -76,7 +76,7 @@ class CancelacionPorLocalYMasajistaTest extends TestCase
 
         $this->actingAsPanel($this->owner);
 
-        Livewire::test(ListSolicitudesPendientes::class)->callTableAction('cancelar', $booking);
+        Livewire::test(ListSolicitudesPendientes::class)->callTableAction('cancelar', $booking, data: ['reason' => 'Motivo de prueba de la cancelación.']);
 
         Notification::assertSentTo($this->client, UserNotification::class, fn ($n) => $n->title === 'Turno cancelado'
             && str_contains($n->body, 'cancelado por el local')
@@ -96,7 +96,7 @@ class CancelacionPorLocalYMasajistaTest extends TestCase
         $this->actingAsPanel($this->therapistUser);
 
         Livewire::test(ListMisTurnos::class)
-            ->callTableAction('cancelar', $booking)
+            ->callTableAction('cancelar', $booking, data: ['reason' => 'Motivo de prueba de la cancelación.'])
             ->assertNotified('Turno cancelado y reembolso emitido');
 
         $this->assertSame([['777002', null]], $calls->getArrayCopy());
@@ -122,7 +122,7 @@ class CancelacionPorLocalYMasajistaTest extends TestCase
         $this->actingAsPanel($this->owner);
 
         Livewire::test(ListSolicitudesPendientes::class)
-            ->callTableAction('cancelar', $booking)
+            ->callTableAction('cancelar', $booking, data: ['reason' => 'Motivo de prueba de la cancelación.'])
             ->assertNotified('Turno cancelado (el reembolso falló: se avisó al administrador)');
 
         $this->assertInstanceOf(BookingCancelled::class, $booking->fresh()->state);
@@ -138,7 +138,7 @@ class CancelacionPorLocalYMasajistaTest extends TestCase
         $this->actingAsPanel($this->owner);
 
         Livewire::test(ListSolicitudesPendientes::class)
-            ->callTableAction('cancelar', $booking)
+            ->callTableAction('cancelar', $booking, data: ['reason' => 'Motivo de prueba de la cancelación.'])
             ->assertNotified('Turno cancelado');
 
         $this->assertCount(0, $calls);

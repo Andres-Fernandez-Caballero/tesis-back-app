@@ -37,6 +37,11 @@
                 <strong>Dirección:</strong> {{ $registration->direccion }}
             </div>
 
+            @if (filled($registration->rejection_reason))
+                <p><strong>Motivo del rechazo:</strong></p>
+                <div class="highlight">{!! nl2br(e($registration->rejection_reason)) !!}</div>
+            @endif
+
             <p>
                 Si tenés alguna consulta o creés que hubo un error, podés contactarnos
                 respondiendo este correo o escribiéndonos a través de nuestro sitio web.

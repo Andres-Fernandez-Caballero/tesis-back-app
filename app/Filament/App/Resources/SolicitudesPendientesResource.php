@@ -12,6 +12,7 @@ use App\Models\Therapists\States\Booking\BookingCompleted;
 use App\Models\Therapists\States\Booking\BookingConfirmed;
 use App\Notifications\UserNotification;
 use App\Services\Bookings\BookingCancellationService;
+use App\Services\Bookings\BookingNotCancellableException;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
@@ -177,10 +178,28 @@ class SolicitudesPendientesResource extends Resource
                             ? 'El cliente abonó el turno. Si cancelás, se le reembolsará el 100% por Mercado Pago y se avisará al cliente y al masajista. ¿Cancelar igualmente?'
                             : '¿Cancelar este turno? Se avisará al cliente y al masajista.';
                     })
-                    ->visible(fn (Booking $record) => $record->state instanceof BookingConfirmed)
-                    ->action(function (Booking $record): void {
+                    // CU014 2A: el motivo es obligatorio y le llega al cliente en el aviso.
+                    ->form([
+                        \Filament\Forms\Components\Textarea::make('reason')
+                            ->label('Motivo de la cancelación')
+                            ->helperText('Se le enviará al cliente junto con el aviso de cancelación.')
+                            ->required()
+                            ->minLength(10)
+                            ->maxLength(500)
+                            ->rows(3),
+                    ])
+                    // CU007: un turno que ya pasó no se cancela (se finaliza o expira solo).
+                    ->visible(fn (Booking $record) => $record->state instanceof BookingConfirmed && ! $record->hasStarted())
+                    ->action(function (Booking $record, array $data): void {
                         // R1: si cancela el local se reembolsa el 100% por Mercado Pago.
-                        $result = app(BookingCancellationService::class)->cancel($record, BookingCancelledBy::LOCAL);
+                        try {
+                            $result = app(BookingCancellationService::class)->cancel($record, BookingCancelledBy::LOCAL, $data['reason'] ?? null);
+                        } catch (BookingNotCancellableException $e) {
+                            // El turno empezó mientras el modal estaba abierto.
+                            Notification::make()->title($e->getMessage())->danger()->send();
+
+                            return;
+                        }
 
                         $title = match (true) {
                             $result->refunded() => 'Turno cancelado y reembolso emitido',

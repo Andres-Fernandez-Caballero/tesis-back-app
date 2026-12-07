@@ -81,6 +81,11 @@ class LocalRegistrationResource extends Resource
                         Infolists\Components\TextEntry::make('status')
                             ->label('Estado')
                             ->badge(),
+                        // CU016 5A/7A
+                        Infolists\Components\TextEntry::make('rejection_reason')
+                            ->label('Motivo del rechazo')
+                            ->visible(fn (LocalRegistration $record) => filled($record->rejection_reason))
+                            ->columnSpanFull(),
                     ]),
 
                 Infolists\Components\Section::make('Datos del dueño')
@@ -182,6 +187,15 @@ class LocalRegistrationResource extends Resource
                     ->label('Estado')
                     ->badge()
                     ->sortable(),
+
+                // CU016 5A/7A: motivo del rechazo (vacío en las no rechazadas).
+                Tables\Columns\TextColumn::make('rejection_reason')
+                    ->label('Motivo del rechazo')
+                    ->placeholder('—')
+                    ->limit(60)
+                    ->tooltip(fn (LocalRegistration $record) => $record->rejection_reason)
+                    ->wrap()
+                    ->toggleable(),
 
                 Tables\Columns\TextColumn::make('created_at')
                     ->label('Fecha')
@@ -297,9 +311,22 @@ class LocalRegistrationResource extends Resource
                     ->modalHeading('Rechazar solicitud')
                     ->modalDescription('¿Estás seguro de que querés rechazar esta solicitud? Se notificará al responsable por email.')
                     ->modalSubmitActionLabel('Sí, rechazar')
+                    // CU016 5A/7A: el motivo es obligatorio y se le envía al responsable por mail.
+                    ->form([
+                        \Filament\Forms\Components\Textarea::make('rejection_reason')
+                            ->label('Motivo del rechazo')
+                            ->helperText('Se incluirá en el email que recibe el responsable.')
+                            ->required()
+                            ->minLength(10)
+                            ->maxLength(500)
+                            ->rows(3),
+                    ])
                     ->visible(fn (LocalRegistration $record) => $record->status === LocalRegistrationStatus::PENDING)
-                    ->action(function (LocalRegistration $record): void {
-                        $record->update(['status' => LocalRegistrationStatus::REJECTED]);
+                    ->action(function (LocalRegistration $record, array $data): void {
+                        $record->update([
+                            'status' => LocalRegistrationStatus::REJECTED,
+                            'rejection_reason' => trim($data['rejection_reason']),
+                        ]);
 
                         try {
                             Mail::to($record->email)->send(new LocalRegistrationRejected($record));
@@ -420,8 +447,18 @@ class LocalRegistrationResource extends Resource
                         ->modalHeading('Rechazar solicitudes en cadena')
                         ->modalDescription('Se rechazarán todas las solicitudes pendientes seleccionadas y se notificará a cada responsable por email. Las solicitudes que no estén en estado pendiente serán ignoradas.')
                         ->modalSubmitActionLabel('Sí, rechazar todas')
+                        // CU016 5A/7A: el motivo es obligatorio y se le envía al responsable por mail.
+                        ->form([
+                            \Filament\Forms\Components\Textarea::make('rejection_reason')
+                                ->label('Motivo del rechazo')
+                                ->helperText('Se usará el mismo motivo para todas las solicitudes seleccionadas y se incluirá en cada email.')
+                                ->required()
+                                ->minLength(10)
+                                ->maxLength(500)
+                                ->rows(3),
+                        ])
                         ->deselectRecordsAfterCompletion()
-                        ->action(function (\Illuminate\Database\Eloquent\Collection $records): void {
+                        ->action(function (\Illuminate\Database\Eloquent\Collection $records, array $data): void {
                             $rechazados = 0;
                             $omitidos   = 0;
                             $mailFails  = 0;
@@ -432,7 +469,10 @@ class LocalRegistrationResource extends Resource
                                     continue;
                                 }
 
-                                $record->update(['status' => LocalRegistrationStatus::REJECTED]);
+                                $record->update([
+                                    'status' => LocalRegistrationStatus::REJECTED,
+                                    'rejection_reason' => trim($data['rejection_reason']),
+                                ]);
 
                                 try {
                                     Mail::to($record->email)->send(new LocalRegistrationRejected($record));

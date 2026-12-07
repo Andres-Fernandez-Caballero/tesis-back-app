@@ -2,11 +2,13 @@
 
 namespace App\Models\Therapists;
 
+use App\Enums\BookingReviewStatus;
 use App\Models\Especialidad;
 use App\Models\Local;
 use App\Models\Payments\Transaction;
 use App\Models\Review;
 use App\Models\Setting;
+use App\Models\Therapists\States\Booking\BookingCompleted;
 use App\Models\Therapists\States\Booking\BookingConfirmed;
 use App\Models\Therapists\States\Booking\BookingPending;
 use App\Models\Therapists\States\Booking\BookingPendingPayment;
@@ -28,6 +30,10 @@ class Booking extends Model
 
     protected $casts = [
         'state' => BookingState::class,
+        'completed_at' => 'datetime',
+        'review_status' => BookingReviewStatus::class,
+        'review_reminder_sent_at' => 'datetime',
+        'cancelled_by' => \App\Enums\BookingCancelledBy::class,
     ];
 
     protected $guarded = [];
@@ -39,6 +45,16 @@ class Booking extends Model
             // reprogramación, aunque la reserva se reprograme más adelante.
             $booking->original_date ??= $booking->date;
             $booking->original_start_time ??= $booking->start_time;
+        });
+
+        // CU010: al pasar a "completed" (desde MisTurnos, SolicitudesPendientes
+        // o los calendarios) se registra el momento de la finalización, que es
+        // el inicio de la ventana de 48 hs para calificar.
+        static::updating(function (Booking $booking) {
+            if ($booking->isDirty('state') && $booking->state instanceof BookingCompleted) {
+                $booking->completed_at ??= now();
+                $booking->review_status ??= BookingReviewStatus::PENDING;
+            }
         });
     }
 
@@ -107,6 +123,15 @@ class Booking extends Model
     public function appointmentDateTime(): Carbon
     {
         return Carbon::parse("{$this->date} {$this->start_time}");
+    }
+
+    /**
+     * CU007: ¿ya llegó la fecha/hora de inicio del turno? Un turno que ya
+     * empezó (o pasó) no lo puede cancelar el cliente, el local ni el masajista.
+     */
+    public function hasStarted(): bool
+    {
+        return ! now()->lt($this->appointmentDateTime());
     }
 
     /** Fecha del turno para los textos que ve el usuario (dd/mm/aaaa). */
@@ -221,5 +246,90 @@ class Booking extends Model
     public function canBeRescheduled(): bool
     {
         return $this->rescheduleBlockedReason() === null;
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // Calificación (CU010)
+    // ──────────────────────────────────────────────────────────────────────────
+
+    /** Plazo (en horas) para calificar un turno desde que se finalizó (CU010). */
+    public const REVIEW_WINDOW_HOURS = 48;
+
+    /** A cuántas horas de finalizado se manda el recordatorio para calificar. */
+    public const REVIEW_REMINDER_AFTER_HOURS = 24;
+
+    /**
+     * Momento de la finalización del turno: cuando pasó a "completed" si quedó
+     * registrado (completed_at) o, para turnos históricos, fecha + hora de fin.
+     * Null si el turno no está finalizado.
+     */
+    public function completedAtForReview(): ?Carbon
+    {
+        if (! ($this->state instanceof BookingCompleted)) {
+            return null;
+        }
+
+        if ($this->completed_at) {
+            return Carbon::parse($this->completed_at);
+        }
+
+        $date = Carbon::parse($this->date)->toDateString();
+
+        return Carbon::parse("{$date} {$this->end_time}");
+    }
+
+    /** Fecha/hora límite para calificar (48 hs después de la finalización), o null. */
+    public function reviewDeadline(): ?Carbon
+    {
+        return $this->completedAtForReview()?->copy()->addHours(self::REVIEW_WINDOW_HOURS);
+    }
+
+    /** ¿Ya tiene calificación? Usa la relación si está cargada para evitar N+1. */
+    public function hasReview(): bool
+    {
+        if ($this->review_status === BookingReviewStatus::RATED) {
+            return true;
+        }
+
+        return $this->relationLoaded('review')
+            ? $this->review !== null
+            : $this->review()->exists();
+    }
+
+    /** ¿Venció el plazo de 48 hs para calificar? (exactamente a las 48 hs todavía se puede). */
+    public function reviewWindowExpired(): bool
+    {
+        $deadline = $this->reviewDeadline();
+
+        return $deadline !== null && now()->gt($deadline);
+    }
+
+    /** ¿El cliente puede calificar este turno ahora mismo? */
+    public function canBeReviewed(): bool
+    {
+        return $this->state instanceof BookingCompleted
+            && ! $this->reviewWindowExpired()
+            && ! $this->hasReview();
+    }
+
+    /**
+     * Estado de la calificación para la API. Si el comando programado todavía
+     * no corrió, se calcula en tiempo real (pending vencido → not_rated).
+     */
+    public function effectiveReviewStatus(): ?BookingReviewStatus
+    {
+        if (! ($this->state instanceof BookingCompleted)) {
+            return null;
+        }
+
+        if ($this->hasReview()) {
+            return BookingReviewStatus::RATED;
+        }
+
+        if ($this->review_status === BookingReviewStatus::NOT_RATED || $this->reviewWindowExpired()) {
+            return BookingReviewStatus::NOT_RATED;
+        }
+
+        return BookingReviewStatus::PENDING;
     }
 }

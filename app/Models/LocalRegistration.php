@@ -22,6 +22,7 @@ class LocalRegistration extends Model
         'latitude',
         'longitude',
         'status',
+        'rejection_reason',
     ];
 
     protected function casts(): array

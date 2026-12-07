@@ -127,17 +127,50 @@ class CancelacionPorClienteReembolsoTest extends TestCase
         $this->assertSame([['555004', 50.0]], $calls->getArrayCopy());
     }
 
-    // R3 borde: un turno cuya hora ya pasó (y sigue confirmado) se reembolsa al 50%.
-    public function test_cancelar_un_turno_cuya_hora_ya_paso_reembolsa_el_50_por_ciento()
+    // CU007 (decisión del dueño, 08/12/2026): un turno cuya hora ya pasó no se puede
+    // cancelar (para eso están "finalizar" y la expiración automática); no se reembolsa nada.
+    public function test_cancelar_un_turno_cuya_hora_ya_paso_esta_bloqueado()
     {
         $calls = $this->fakeRefunds();
         $booking = $this->crearReserva(BookingConfirmed::$name, Carbon::parse('2026-12-10 08:00'));
-        $this->agregarPago($booking, externalId: '555005');
+        $payment = $this->agregarPago($booking, externalId: '555005');
+
+        Sanctum::actingAs($this->client);
+
+        $this->postJson("/api/v1/bookings/{$booking->id}/cancel")
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Este turno ya pasó: no se puede cancelar.');
+
+        $this->assertCount(0, $calls);
+        $this->assertInstanceOf(BookingConfirmed::class, $booking->fresh()->state);
+        $this->assertEquals(PaymentStatus::APPROVED, $payment->fresh()->payment_status);
+        $this->assertDatabaseCount('payment_refunds', 0);
+        Notification::assertNothingSent();
+    }
+
+    // Borde: si el turno empieza justo ahora ya se considera pasado.
+    public function test_cancelar_un_turno_que_empieza_justo_ahora_esta_bloqueado()
+    {
+        $booking = $this->crearReserva(BookingConfirmed::$name, Carbon::parse('2026-12-10 10:00'));
+
+        Sanctum::actingAs($this->client);
+
+        $this->postJson("/api/v1/bookings/{$booking->id}/cancel")
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Este turno ya pasó: no se puede cancelar.');
+    }
+
+    // Borde: un minuto antes del turno todavía se puede cancelar (50%).
+    public function test_cancelar_un_minuto_antes_del_turno_reembolsa_el_50_por_ciento()
+    {
+        $calls = $this->fakeRefunds();
+        $booking = $this->crearReserva(BookingConfirmed::$name, Carbon::parse('2026-12-10 10:01'));
+        $this->agregarPago($booking, externalId: '555007');
 
         Sanctum::actingAs($this->client);
 
         $this->postJson("/api/v1/bookings/{$booking->id}/cancel")->assertOk()->assertJsonPath('refund.percentage', 50);
-        $this->assertSame([['555005', 50.0]], $calls->getArrayCopy());
+        $this->assertSame([['555007', 50.0]], $calls->getArrayCopy());
     }
 
     // CU009: si Mercado Pago rechaza el reembolso, la cancelación no se pierde,
