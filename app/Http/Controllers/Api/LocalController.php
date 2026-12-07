@@ -51,6 +51,7 @@ class LocalController extends Controller
     /** GET /api/v1/locals/{local}/slots?days_ahead=14 */
     public function slots(Request $request, Local $local): JsonResponse
     {
+        $request->validate(['days_ahead' => ['nullable', 'integer', 'min:1', 'max:60']]);
         $daysAhead = $request->integer('days_ahead', 14);
 
         $slots = $this->localAvailabilityService->getAvailableSlots($local, $daysAhead);
@@ -87,9 +88,12 @@ class LocalController extends Controller
         }
 
         $data = $request->validate([
-            'masajista_id'    => ['required', 'integer', 'exists:therapists,id'],
+            // El masajista y la especialidad tienen que ser de ESTE local (y el masajista estar activo)
+            'masajista_id'    => ['required', 'integer', \Illuminate\Validation\Rule::exists('therapists', 'id')
+                ->where('local_id', $local->id)->where('activo', true)],
             // Especialidad obligatoria: todo turno requiere especialidad con precio
-            'especialidad_id' => ['required', 'integer', 'exists:especialidades,id'],
+            'especialidad_id' => ['required', 'integer', \Illuminate\Validation\Rule::exists('especialidades', 'id')
+                ->where('local_id', $local->id)],
             'date'            => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
             'start_time'      => ['required', 'date_format:H:i'],
             'notes'           => ['nullable', 'string', 'max:1000'],

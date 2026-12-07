@@ -9,7 +9,10 @@ Route::prefix('therapists')
         // Rutas publicas
         Route::get('/', [TherapistController::class, 'all'])->name('therapists.all');
         Route::get('/type/{type}', [TherapistController::class, 'getAllTherapistsByType'])->name('therapists.type');
-        Route::post('/', [TherapistController::class, 'store'])->name('therapists.store');
+        // Solo admin (antes era pública: cualquiera creaba masajistas y subía archivos)
+        Route::post('/', [TherapistController::class, 'store'])
+            ->middleware(['auth:sanctum', 'role:admin'])
+            ->name('therapists.store');
         Route::get('/{id}', [TherapistController::class, 'details'])
             ->where('id', '[0-9]+')
             ->name('therapists.details');

@@ -68,7 +68,10 @@ class MiCalendarioWidget extends FullCalendarWidget
 
     public function resolveRecord(int | string $key): Model
     {
-        return Booking::with(['user', 'especialidad'])->findOrFail($key);
+        // Solo turnos propios del masajista (el id llega desde el navegador vía Livewire)
+        return Booking::with(['user', 'especialidad'])
+            ->where('therapist_id', auth()->user()?->therapist?->id ?? 0)
+            ->findOrFail($key);
     }
 
     public function getFormSchema(): array

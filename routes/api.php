@@ -13,16 +13,5 @@ Route::prefix('v1')->group(function() {
 
     require __DIR__ . '/api/v1/_index.php';
 
-    // TODO: Remove this test route later
-    Route::get('password/test', function(Request $request){
-        $email = $request->query('email');
-        $password = $request->query('password');
-        return response()->json([
-            'message' => 'Password reset link sent to your email address.',
-            'status' => Auth::attempt([
-                'email' => $email,
-                'password' => $password,
-            ])
-        ]);
-    });
+    // (Se eliminó GET password/test: era pública y permitía adivinar contraseñas)
 }); 

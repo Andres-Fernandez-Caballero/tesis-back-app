@@ -54,6 +54,12 @@ class AuthenticationController extends Controller
     {
         try {
             $token = $this->service->login($request->validated());
+
+            if (Auth::user()->state instanceof \App\Models\Users\States\BannedUserState) {
+                Auth::user()->tokens()->delete();
+                return response()->json(['message' => 'Tu cuenta está bloqueada. Contactá a soporte.'], 403);
+            }
+
             $dataUser = clone Auth::user();
             $dataUser->token = $token;
             return response()->json(new UserLoguedResource($dataUser));

@@ -64,6 +64,8 @@ class BookingController extends Controller
      */
     public function paymentStatus(Request $request, Booking $booking): JsonResponse
     {
+        abort_unless($booking->user_id === $request->user()->id, 403, 'Esta reserva no te pertenece.');
+
         $stateName = $booking->getRawOriginal('state');
 
 

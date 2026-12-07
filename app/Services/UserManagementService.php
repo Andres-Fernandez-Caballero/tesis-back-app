@@ -47,7 +47,8 @@ class UserManagementService
     {
         $path = $file->storeAs(
             'profile_pictures',
-            $userId . '.' . $file->getClientOriginalExtension(),
+            // extension() se deduce del contenido real; la del cliente se puede falsear (x.html)
+            $userId . '.' . ($file->extension() ?: 'jpg'),
             'public'
         );
 

@@ -45,6 +45,8 @@ class BanUser
 
         // Transicionar estado y guardar
         $user->state->transitionTo(BannedUserState::class);
+        // Cerrar todas las sesiones de la app (los tokens de Sanctum no vencen)
+        $user->tokens()->delete();
         $user->banned_to = $bannedUntil;
         $user->save();
     }

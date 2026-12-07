@@ -67,7 +67,10 @@ class CalendarioLocalWidget extends FullCalendarWidget
 
     public function resolveRecord(int | string $key): Model
     {
-        return Booking::with(['therapist', 'user', 'especialidad'])->findOrFail($key);
+        // Solo turnos del local del usuario (el id llega desde el navegador vía Livewire)
+        return Booking::with(['therapist', 'user', 'especialidad'])
+            ->where('local_id', auth()->user()?->local?->id ?? 0)
+            ->findOrFail($key);
     }
 
     public function getFormSchema(): array

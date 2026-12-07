@@ -26,6 +26,16 @@ class PaymentsController extends Controller
         try {
             $booking = Booking::findOrFail($request->booking_id);
 
+            if ($booking->user_id !== $request->user()->id) {
+                DB::rollBack();
+                return response()->json(['message' => 'Esta reserva no te pertenece.'], 403);
+            }
+
+            if (! $booking->transaction) {
+                DB::rollBack();
+                return response()->json(['message' => 'La reserva no tiene un pago asociado.'], 422);
+            }
+
             if ($booking->transaction->hasApprovedPayment()) {
                 DB::rollBack();
                 return response()->json([

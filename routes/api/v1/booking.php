@@ -20,5 +20,8 @@ Route::prefix('bookings')->group(function () {
         Route::post('/{booking}/reschedule', [BookingController::class, 'reschedule'])->name('bookings.reschedule');
     });
 
-    Route::get('/', [BookingController::class, 'index'])->name('bookings.index');
+    // Solo admin (antes era pública y listaba todas las reservas del sistema)
+    Route::get('/', [BookingController::class, 'index'])
+        ->middleware(['auth:sanctum', 'role:admin'])
+        ->name('bookings.index');
 });

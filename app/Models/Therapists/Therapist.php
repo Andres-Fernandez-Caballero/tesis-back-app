@@ -18,7 +18,12 @@ class Therapist extends Model
 
     protected $guarded = [];
 
-    protected $hidden = ['field_m', 'field_o'];
+    // Datos personales fuera de las respuestas JSON públicas (/api/v1/therapists)
+    protected $hidden = [
+        'field_m', 'field_o', 'email', 'dni', 'telefono_propio', 'user_id',
+        'certificate_file', 'certificate_file_name',
+        'certificate_file_create_date', 'certificate_file_expiration_date',
+    ];
 
     protected static function booted(): void
     {
