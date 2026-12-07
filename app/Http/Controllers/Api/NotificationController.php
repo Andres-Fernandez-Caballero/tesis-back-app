@@ -28,10 +28,17 @@ class NotificationController extends Controller
 
     public function sendNotification(Request $request)
     {
-        $user = User::find($request->input('user_id'));
-        $title = $request->input('title', 'Default Title');
-        $body = $request->input('body', 'Default Body');
-        $url = $request->input('url', null);
+        $data = $request->validate([
+            'user_id' => ['required', 'integer', 'exists:users,id'],
+            'title'   => ['nullable', 'string', 'max:120'],
+            'body'    => ['nullable', 'string', 'max:500'],
+            'url'     => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $user = User::findOrFail($data['user_id']);
+        $title = $data['title'] ?? 'Default Title';
+        $body = $data['body'] ?? 'Default Body';
+        $url = $data['url'] ?? null;
 
         Log::info(
             'notification_user',

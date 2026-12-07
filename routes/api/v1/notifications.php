@@ -6,8 +6,9 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('notifications')
     ->group(function(){
-        // Rutas publicas
-        Route::post('/send-notification', [\App\Http\Controllers\Api\NotificationController::class, 'sendNotification']);
+        // Solo admin (antes era pública: cualquiera podía mandar notificaciones a cualquier usuario)
+        Route::post('/send-notification', [\App\Http\Controllers\Api\NotificationController::class, 'sendNotification'])
+            ->middleware(['auth:sanctum', 'role:admin']);
         
         Route::middleware('auth:sanctum')->group(function () {
             Route::get('/', [\App\Http\Controllers\Api\NotificationController::class, 'getNotifications']);

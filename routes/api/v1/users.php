@@ -5,15 +5,17 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('users')->group(function () {
 
-    // Públicos
-    Route::get('/', [UserManagementController::class, 'getAllUsers'])
-        ->name('users.index');
+    // Solo admin (antes eran públicos y exponían datos personales)
+    Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
+        Route::get('/', [UserManagementController::class, 'getAllUsers'])
+            ->name('users.index');
 
-    Route::get('/therapists', [UserManagementController::class, 'getAllTherapists'])
-        ->name('users.therapists');
+        Route::get('/therapists', [UserManagementController::class, 'getAllTherapists'])
+            ->name('users.therapists');
 
-    Route::get('/clients', [UserManagementController::class, 'getAllClients'])
-        ->name('users.clients');
+        Route::get('/clients', [UserManagementController::class, 'getAllClients'])
+            ->name('users.clients');
+    });
 
     // Protegidos
     Route::middleware('auth:sanctum')->group(function () {
