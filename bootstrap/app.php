@@ -14,6 +14,16 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->trustProxies(at: '*');
         $middleware->appendToGroup('api', \App\Http\Middleware\RejectBannedUsers::class);
+        // Usuario ya logueado que entra a /login: llevarlo a su panel según el rol
+        $middleware->redirectUsersTo(function (\Illuminate\Http\Request $request) {
+            $user = $request->user();
+
+            return match (true) {
+                (bool) $user?->hasRole(\App\Enums\Role::ADMIN->value) => '/admin',
+                (bool) $user?->hasAnyRole([\App\Enums\Role::SPA_OWNER->value, \App\Enums\Role::MASSAGE_THERAPIST->value]) => '/app',
+                default => '/',
+            };
+        });
         $middleware->alias([
             'role' => \Spatie\Permission\Middleware\RoleMiddleware::class,
             'permission' => \Spatie\Permission\Middleware\PermissionMiddleware::class,
