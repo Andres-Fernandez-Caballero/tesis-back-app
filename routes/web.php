@@ -17,7 +17,9 @@ Route::get('/politica-de-privacidad', function () {
     return view('privacy');
 })->name('privacy');
 
-Route::post('/registrar-local', [LocalRegistrationController::class, 'store'])->name('registrar-local.store');
+Route::post('/registrar-local', [LocalRegistrationController::class, 'store'])
+    ->middleware('throttle:5,1') // Auditoría B6
+    ->name('registrar-local.store');
 
 // TODO: eliminar rutas en un futuro
 // Route::view('dashboard', 'dashboard')

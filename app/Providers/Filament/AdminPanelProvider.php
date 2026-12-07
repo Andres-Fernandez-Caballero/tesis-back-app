@@ -50,6 +50,9 @@ class AdminPanelProvider extends PanelProvider
                 DisableBladeIconComponents::class,
                 DispatchServingFilamentEvent::class,
             ])
-            ->authMiddleware([ Authenticate::class ]);
+            ->authMiddleware([ Authenticate::class ])
+            // CU015 paso 7: campanita con las nuevas solicitudes de alta de local
+            ->databaseNotifications()
+            ->databaseNotificationsPolling('30s');
     }
 }

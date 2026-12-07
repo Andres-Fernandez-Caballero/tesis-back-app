@@ -576,6 +576,8 @@
                         const input = document.getElementById('f-' + field.replace('_', '-'));
                         if (input) input.classList.add('input-error');
                     });
+                } else if (res.status === 429) {
+                    alert('Hiciste demasiados intentos seguidos. Esperá un minuto y volvé a intentar.');
                 } else {
                     alert('Ocurrió un error inesperado. Por favor intentá de nuevo.');
                 }
@@ -615,6 +617,13 @@
             if (emailEl.value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailEl.value)) {
                 document.getElementById('error-email').textContent = 'Ingresá un email válido.';
                 emailEl.classList.add('input-error');
+                valid = false;
+            }
+
+            const cuitEl = document.getElementById('f-cuit');
+            if (cuitEl.value.trim() && !/^\d{11}$/.test(cuitEl.value.replace(/[\s.\-]+/g, ''))) {
+                document.getElementById('error-cuit').textContent = 'El CUIT tiene que tener 11 dígitos (por ejemplo, 30-71234567-8).';
+                cuitEl.classList.add('input-error');
                 valid = false;
             }
 

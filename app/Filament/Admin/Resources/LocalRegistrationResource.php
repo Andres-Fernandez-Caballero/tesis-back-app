@@ -55,6 +55,18 @@ class LocalRegistrationResource extends Resource
         return 'warning';
     }
 
+    /**
+     * CU015 5B: true si ya hay un local con el CUIT o el email de la solicitud
+     * (locals.cuit y locals.email tienen índice único).
+     */
+    public static function hasConflictingLocal(LocalRegistration $record): bool
+    {
+        return Local::query()
+            ->where('cuit', $record->cuit)
+            ->orWhere('email', $record->email)
+            ->exists();
+    }
+
     public static function form(Form $form): Form
     {
         return $form->schema([]);
@@ -196,6 +208,16 @@ class LocalRegistrationResource extends Resource
                     ->modalSubmitActionLabel('Sí, aprobar')
                     ->visible(fn (LocalRegistration $record) => $record->status === LocalRegistrationStatus::PENDING)
                     ->action(function (LocalRegistration $record): void {
+                        // 0. CU015 5B: locals.cuit y locals.email son únicos; si ya hay un local con esos datos no se aprueba.
+                        if (self::hasConflictingLocal($record)) {
+                            Notification::make()
+                                ->title('No se puede aprobar: ya existe un local con el mismo CUIT o email.')
+                                ->danger()
+                                ->send();
+
+                            return;
+                        }
+
                         // 1. Generar contraseña aleatoria
                         $password = Str::password(12, symbols: false);
 
@@ -303,13 +325,20 @@ class LocalRegistrationResource extends Resource
                         ->modalSubmitActionLabel('Sí, aprobar todas')
                         ->deselectRecordsAfterCompletion()
                         ->action(function (\Illuminate\Database\Eloquent\Collection $records): void {
-                            $aprobados = 0;
-                            $omitidos  = 0;
-                            $mailFails = 0;
+                            $aprobados  = 0;
+                            $omitidos   = 0;
+                            $conflictos = 0;
+                            $mailFails  = 0;
 
                             foreach ($records as $record) {
                                 if ($record->status !== LocalRegistrationStatus::PENDING) {
                                     $omitidos++;
+                                    continue;
+                                }
+
+                                // CU015 5B: no aprobar si ya existe un local con el mismo CUIT o email (índices únicos).
+                                if (self::hasConflictingLocal($record)) {
+                                    $conflictos++;
                                     continue;
                                 }
 
@@ -374,6 +403,7 @@ class LocalRegistrationResource extends Resource
 
                             $msg = "Se aprobaron {$aprobados} solicitud(es).";
                             if ($omitidos)  $msg .= " {$omitidos} ignorada(s) por no estar pendientes.";
+                            if ($conflictos) $msg .= " {$conflictos} no se aprobaron porque ya existe un local con el mismo CUIT o email.";
                             if ($mailFails) $msg .= " {$mailFails} email(s) no pudieron enviarse.";
 
                             Notification::make()
