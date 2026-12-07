@@ -4,6 +4,7 @@ namespace App\Filament\Admin\Resources;
 
 use App\Enums\Role;
 use App\Filament\Admin\Resources\UserResource\Pages;
+use App\Filament\Support\ProtegeBorradoConReservas;
 use App\Models\User;
 use App\Mail\AdminMessageMail;
 use App\Models\Users\States\ActiveUserState;
@@ -204,12 +205,14 @@ class UserResource extends Resource
                         }
                     }),
 
-                Tables\Actions\DeleteAction::make()
-                    ->label('Eliminar'),
+                // CU012 flujo 5A: no se elimina un usuario con reservas activas futuras.
+                ProtegeBorradoConReservas::individual(
+                    Tables\Actions\DeleteAction::make()->label('Eliminar')
+                ),
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make(),
+                    ProtegeBorradoConReservas::masivo(Tables\Actions\DeleteBulkAction::make()),
                 ]),
             ])
             ->defaultSort('created_at', 'desc');

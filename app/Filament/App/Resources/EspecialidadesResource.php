@@ -5,6 +5,7 @@ namespace App\Filament\App\Resources;
 use App\Enums\Role;
 use App\Filament\App\Concerns\RequiresActiveSubscription;
 use App\Filament\App\Resources\EspecialidadesResource\Pages;
+use App\Filament\Support\ProtegeBorradoConReservas;
 use App\Models\Especialidad;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -106,9 +107,11 @@ class EspecialidadesResource extends Resource
             ->actions([
                 Tables\Actions\EditAction::make()->label('Editar'),
 
-                Tables\Actions\DeleteAction::make()
-                    ->label('Eliminar')
-                    ->before(function (Especialidad $record, Tables\Actions\DeleteAction $action): void {
+                // CU018 flujos 5A/6B: primero se verifica que no haya turnos activos
+                // futuros del servicio; después, que no esté asignado a masajistas.
+                ProtegeBorradoConReservas::individual(
+                    Tables\Actions\DeleteAction::make()->label('Eliminar'),
+                    function (Especialidad $record, Tables\Actions\DeleteAction $action): void {
                         if ($record->therapists()->exists()) {
                             Notification::make()
                                 ->warning()
@@ -118,7 +121,8 @@ class EspecialidadesResource extends Resource
                                 ->send();
                             $action->cancel();
                         }
-                    }),
+                    }
+                ),
             ])
             ->bulkActions([])
             ->defaultSort('nombre');

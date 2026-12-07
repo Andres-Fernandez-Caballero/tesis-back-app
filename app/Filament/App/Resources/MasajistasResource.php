@@ -7,6 +7,7 @@ use App\Filament\App\Concerns\RequiresActiveSubscription;
 use App\Filament\App\Resources\MasajistasResource\Pages;
 use App\Filament\App\Resources\MasajistasResource\RelationManagers\DisponibilidadRelationManager;
 use App\Filament\App\Resources\MasajistasResource\RelationManagers\ExcepcionesRelationManager;
+use App\Filament\Support\ProtegeBorradoConReservas;
 use App\Models\Especialidad;
 use App\Models\Therapists\MassageTherapist;
 use Filament\Forms;
@@ -236,11 +237,14 @@ class MasajistasResource extends Resource
                             ->send();
                     }),
 
-                Tables\Actions\DeleteAction::make()->label('Eliminar'),
+                // CU017 flujos 5A/6B: no se da de baja un masajista con turnos activos futuros.
+                ProtegeBorradoConReservas::individual(
+                    Tables\Actions\DeleteAction::make()->label('Eliminar')
+                ),
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make(),
+                    ProtegeBorradoConReservas::masivo(Tables\Actions\DeleteBulkAction::make()),
                 ]),
             ])
             ->defaultSort('created_at', 'desc');

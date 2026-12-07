@@ -3,6 +3,7 @@
 namespace App\Filament\App\Resources\MasajistasResource\Pages;
 
 use App\Filament\App\Resources\MasajistasResource;
+use App\Filament\Support\ProtegeBorradoConReservas;
 use Filament\Actions;
 use Filament\Resources\Pages\EditRecord;
 
@@ -13,7 +14,9 @@ class EditMasajista extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
-            Actions\DeleteAction::make()->label('Eliminar masajista'),
+            ProtegeBorradoConReservas::individual(
+                Actions\DeleteAction::make()->label('Eliminar masajista')
+            ),
         ];
     }
 

@@ -5,6 +5,7 @@ namespace App\Filament\App\Resources;
 use App\Enums\Role;
 use App\Filament\App\Concerns\RequiresActiveSubscription;
 use App\Filament\App\Resources\DisponibilidadResource\Pages;
+use App\Filament\Support\ProtegeBorradoConReservas;
 use App\Models\Therapists\Availability;
 use App\Models\Therapists\MassageTherapist;
 use Filament\Forms;
@@ -169,11 +170,12 @@ class DisponibilidadResource extends Resource
             ])
             ->actions([
                 Tables\Actions\EditAction::make(),
-                Tables\Actions\DeleteAction::make(),
+                // CU019 flujo 7A: no se borra una franja con turnos activos futuros dentro.
+                ProtegeBorradoConReservas::individual(Tables\Actions\DeleteAction::make()),
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make(),
+                    ProtegeBorradoConReservas::masivo(Tables\Actions\DeleteBulkAction::make()),
                 ]),
             ])
             ->defaultSort('day_of_week');

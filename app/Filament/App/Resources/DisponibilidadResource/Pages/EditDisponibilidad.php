@@ -3,6 +3,7 @@
 namespace App\Filament\App\Resources\DisponibilidadResource\Pages;
 
 use App\Filament\App\Resources\DisponibilidadResource;
+use App\Filament\Support\ProtegeBorradoConReservas;
 use App\Models\Therapists\Availability;
 use Filament\Actions;
 use Filament\Resources\Pages\EditRecord;
@@ -15,7 +16,7 @@ class EditDisponibilidad extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
-            Actions\DeleteAction::make(),
+            ProtegeBorradoConReservas::individual(Actions\DeleteAction::make()),
         ];
     }
 
