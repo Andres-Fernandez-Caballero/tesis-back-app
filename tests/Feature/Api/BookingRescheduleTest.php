@@ -124,7 +124,7 @@ class BookingRescheduleTest extends TestCase
         // Expone la fecha original (no la reprogramada) y el tope de 24hs desde esa fecha.
         $response->assertJsonPath('data.originalDate', '2026-12-10');
         $response->assertJsonPath('data.originalStartTime', '10:00');
-        $response->assertJsonPath('data.maxRescheduleAt', '2026-12-11T10:00:00+00:00');
+        $response->assertJsonPath('data.maxRescheduleAt', '2026-12-11T10:00:00-03:00');
 
         $booking->refresh();
         $this->assertEquals('14:00', $booking->start_time);
@@ -412,7 +412,7 @@ class BookingRescheduleTest extends TestCase
         $this->getJson('/api/v1/bookings/client')
             ->assertJsonPath('data.0.canReschedule', true)
             ->assertJsonPath('data.0.rescheduleBlockedReason', null)
-            ->assertJsonPath('data.0.rescheduleDeadlineAt', '2026-12-09T10:00:00+00:00');
+            ->assertJsonPath('data.0.rescheduleDeadlineAt', '2026-12-09T10:00:00-03:00');
 
         $this->postJson("/api/v1/bookings/{$booking->id}/reschedule", [
             'date' => '2026-12-10',

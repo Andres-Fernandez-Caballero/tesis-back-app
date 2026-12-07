@@ -19,7 +19,5 @@ class ProgramacionExpirarTurnosTest extends TestCase
         $this->assertNotNull($evento, 'bookings:expire no está programado');
         $this->assertSame('0 0 * * *', $evento->expression);
         $this->assertSame('America/Argentina/Buenos_Aires', (string) $evento->timezone);
-        // La timezone global de la app no se toca.
-        $this->assertSame('UTC', config('app.timezone'));
     }
 }

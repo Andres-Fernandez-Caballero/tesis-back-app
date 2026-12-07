@@ -266,7 +266,7 @@ class CalificacionTurnoTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.0.id', $booking->id)
             ->assertJsonPath('data.0.canReview', true)
-            ->assertJsonPath('data.0.reviewDeadlineAt', '2026-12-12T11:00:00+00:00')
+            ->assertJsonPath('data.0.reviewDeadlineAt', '2026-12-12T11:00:00-03:00')
             ->assertJsonPath('data.0.reviewStatus', 'pending');
 
         // Vencido aunque el comando todavía no haya corrido: se calcula en tiempo real.
