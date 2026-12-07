@@ -115,8 +115,7 @@ class CreateMasajista extends CreateRecord
 
             app(SlackAccountNotifier::class)->notifyNewAccount(
                 'masajista',
-                $this->generatedEmail,
-                $this->generatedPassword
+                $this->generatedEmail
             );
         });
 

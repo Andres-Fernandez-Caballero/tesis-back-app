@@ -7,7 +7,11 @@ use Illuminate\Support\Facades\Log;
 
 class SlackAccountNotifier
 {
-    public function notifyNewAccount(string $type, string $email, string $password): void
+    /**
+     * Avisa al canal de Slack que se creó una cuenta. NUNCA incluye la
+     * contraseña: las credenciales le llegan al usuario por mail.
+     */
+    public function notifyNewAccount(string $type, string $email): void
     {
         $webhookUrl = config('services.slack.accounts_webhook_url');
 
@@ -17,7 +21,7 @@ class SlackAccountNotifier
 
         try {
             Http::post($webhookUrl, [
-                'text' => "🔑 *Nueva cuenta creada — {$type}*\n*Email:* {$email}\n*Contraseña:* {$password}",
+                'text' => "🆕 *Nueva cuenta creada — {$type}*\n*Email:* {$email}",
             ]);
         } catch (\Throwable $e) {
             // Nunca debe romper el flujo de creación de la cuenta por un fallo al notificar a Slack.

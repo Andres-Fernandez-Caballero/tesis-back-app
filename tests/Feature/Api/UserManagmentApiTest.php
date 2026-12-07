@@ -37,7 +37,7 @@ class UserManagmentApiTest extends TestCase
         $this->assertDatabaseHas('users', ['email' => 'test@example.com']);
     }
 
-    public function test_register_user_notifica_credenciales_en_texto_plano_a_slack()
+    public function test_register_user_notifica_a_slack_sin_la_contrasena()
     {
         config(['services.slack.accounts_webhook_url' => 'https://hooks.slack.com/services/test']);
         Http::fake();
@@ -57,7 +57,7 @@ class UserManagmentApiTest extends TestCase
             return $request->url() === 'https://hooks.slack.com/services/test'
                 && str_contains($request['text'], 'cliente')
                 && str_contains($request['text'], 'test@example.com')
-                && str_contains($request['text'], 'password123');
+                && ! str_contains($request['text'], 'password123');
         });
     }
 

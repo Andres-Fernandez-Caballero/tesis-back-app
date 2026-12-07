@@ -21,7 +21,6 @@ class AuthenticationManagementService
 
     public function registerUser(array $data, Role $role = Role::CLIENT)
     {
-        $plainPassword = $data['password'];
         $data['password'] = Hash::make($data['password']);
 
         if($role == Role::CLIENT) {
@@ -40,8 +39,7 @@ class AuthenticationManagementService
 
         $this->slackAccountNotifier->notifyNewAccount(
             $role === Role::CLIENT ? 'cliente' : 'masajista',
-            $newUser->email,
-            $plainPassword
+            $newUser->email
         );
 
         Auth::login($newUser);

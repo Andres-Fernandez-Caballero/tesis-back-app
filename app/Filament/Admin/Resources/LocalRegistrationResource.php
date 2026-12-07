@@ -259,7 +259,7 @@ class LocalRegistrationResource extends Resource
                             // El mail falla silenciosamente para no bloquear la acción
                         }
 
-                        app(SlackAccountNotifier::class)->notifyNewAccount('local', $record->email, $password);
+                        app(SlackAccountNotifier::class)->notifyNewAccount('local', $record->email);
 
                         Notification::make()
                             ->title('Local aprobado y credenciales enviadas')
@@ -367,7 +367,7 @@ class LocalRegistrationResource extends Resource
                                     $mailFails++;
                                 }
 
-                                app(SlackAccountNotifier::class)->notifyNewAccount('local', $record->email, $password);
+                                app(SlackAccountNotifier::class)->notifyNewAccount('local', $record->email);
 
                                 $aprobados++;
                             }
