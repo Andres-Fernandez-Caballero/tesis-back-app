@@ -45,7 +45,7 @@ class CambiarContrasena extends Page implements HasForms
         return $form
             ->schema([
                 Forms\Components\Section::make('Establecer nueva contraseña')
-                    ->description('Por seguridad, debés establecer una contraseña propia antes de continuar. No podrás acceder al portal hasta completar este paso.')
+                    ->description('Por seguridad, debés establecer una contraseña propia antes de continuar. Hasta completar este paso solo vas a poder usar el Escritorio y la Suscripción.')
                     ->columns(2)
                     ->schema([
                         Forms\Components\TextInput::make('current_password')

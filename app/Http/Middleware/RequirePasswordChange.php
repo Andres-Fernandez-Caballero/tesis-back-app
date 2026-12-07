@@ -19,9 +19,13 @@ class RequirePasswordChange
                 return $next($request);
             }
 
-            // Allow the change-password page and the logout route.
-            if ($request->routeIs('filament.app.pages.cambiar-contrasena')
-                || str_contains($request->path(), 'logout')) {
+            // CU024: con la contraseña temporal quedan disponibles la página de
+            // cambio, el Escritorio, la Suscripción (con aviso) y el logout.
+            if ($request->routeIs(
+                'filament.app.pages.cambiar-contrasena',
+                'filament.app.pages.dashboard',
+                'filament.app.pages.suscripcion',
+            ) || str_contains($request->path(), 'logout')) {
                 return $next($request);
             }
 

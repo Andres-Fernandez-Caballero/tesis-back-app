@@ -2,6 +2,7 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\App\Pages\Suscripcion;
 use App\Http\Middleware\RequireActiveLocal;
 use App\Http\Middleware\RequireActiveSubscription;
 use App\Http\Middleware\RequirePasswordChange;
@@ -13,6 +14,7 @@ use Filament\Pages;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Filament\View\PanelsRenderHook;
 use Filament\Widgets;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
@@ -59,6 +61,14 @@ class AppPanelProvider extends PanelProvider
                 RequireActiveLocal::class,
                 RequireActiveSubscription::class,
             ])
+            // CU024: aviso persistente en las páginas disponibles con contraseña temporal
+            ->renderHook(
+                PanelsRenderHook::PAGE_START,
+                fn () => auth()->user()?->must_change_password
+                    ? view('filament.app.components.aviso-cambiar-contrasena')
+                    : '',
+                scopes: [Pages\Dashboard::class, Suscripcion::class],
+            )
             ->plugins([
                 FilamentFullCalendarPlugin::make()
                     ->schedulerLicenseKey('GPL-My-Project-Is-Open-Source'),
