@@ -5,9 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Core\UseCases\Payments\PaymentMethodFactory;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Payments\CreatePaymentRequest as PaymentsCreatePaymentRequest;
-use App\Models\Payments\Payment;
 use App\Models\Therapists\Booking;
-use App\Services\MercadoPagoService;
+use App\Services\Payments\MercadoPagoWebhookHandler;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -66,85 +65,29 @@ class PaymentsController extends Controller
     // ─────────────────────────────────────────────────────────────────────────
     // POST /api/v1/payments/webhook/mercado-pago
     //
-    // MP puede enviar dos formatos:
-    //   • Moderno:  { type: "payment", data: { id: "123" } }
-    // Siempre responde 200 para evitar reintentos de MP.
+    // Acepta notificaciones de tipo "payment" (webhook / IPN) y "merchant_order"
+    // (IPN). La firma x-signature la valida el middleware
+    // VerifyMercadoPagoSignature; el pago siempre se re-consulta en MP y se
+    // verifica referencia, preference y monto (ver MercadoPagoWebhookHandler).
+    // Responde 200 salvo firma inválida, para evitar reintentos de MP.
     // ─────────────────────────────────────────────────────────────────────────
-    public function mercadoPagoWebhook(Request $request, MercadoPagoService $mpService): JsonResponse
+    public function mercadoPagoWebhook(Request $request, MercadoPagoWebhookHandler $handler): JsonResponse
     {
-        $payload = $request->all();
-        $type    = $payload['type'] ?? $payload['topic'] ?? null;
-        Log::debug('MercadoPago webhook payload', ['payload' => $payload]);
-        Log::info('MercadoPago webhook recibido', ['type' => $type, 'payload' => $payload]);
+        [$type, $resourceId] = MercadoPagoWebhookHandler::notificationFrom($request);
+        Log::info('MercadoPago webhook recibido', ['type' => $type, 'id' => $resourceId]);
 
         try {
-            return match (true) {
-                // IPN: MP envía topic=merchant_order&id=<order_id> como query params
-                $type === 'merchant_order'
-                => $this->handleMerchantOrder((int) ($payload['id'] ?? 0), $mpService),
-
-                default => response()->json(['status' => 'ignored'], 200),
-            };
+            $status = $handler->handleBookingNotification($type, $resourceId);
         } catch (\Throwable $e) {
             Log::error('MercadoPago webhook: error procesando notificación', [
                 'type'  => $type,
+                'id'    => $resourceId,
                 'error' => $e->getMessage(),
                 'trace' => $e->getTraceAsString(),
             ]);
-            return response()->json(['status' => 'error'], 200);
-        }
-    }
-
-    // Procesa una merchant order cerrada — busca el booking por preference_id local.
-    private function handleMerchantOrder(int $orderId, MercadoPagoService $mpService): JsonResponse
-    {
-        $order = $mpService->getMerchantOrderById($orderId);
-
-        if (! $order) {
-            Log::warning("MercadoPago webhook: merchant order #{$orderId} no encontrada.");
-            return response()->json(['status' => 'order_not_found'], 200);
+            $status = 'error';
         }
 
-        if (($order->status ?? null) !== 'closed') {
-            return response()->json(['status' => 'order_not_closed'], 200);
-        }
-
-        // Buscar el Payment local por preference_id para obtener el booking
-        $preferenceId = $order->preference_id ?? null;
-
-        if (! $preferenceId) {
-            Log::warning("MercadoPago webhook: orden #{$orderId} sin preference_id.");
-            return response()->json(['status' => 'no_preference_id'], 200);
-        }
-
-        $localPayment = Payment::where('preference_id', $preferenceId)->first();
-
-        if (! $localPayment) {
-            Log::warning("MercadoPago webhook: no se encontró Payment local para preference #{$preferenceId}.");
-            return response()->json(['status' => 'local_payment_not_found'], 200);
-        }
-
-        $booking = $localPayment->transaction->booking;
-
-        if (! $booking) {
-            Log::warning("MercadoPago webhook: no se encontró booking para preference #{$preferenceId}.");
-            return response()->json(['status' => 'booking_not_found'], 200);
-        }
-
-        // Procesar cada pago aprobado de la orden (normalmente solo hay uno)
-        $approvedPayments = collect($order->payments ?? [])
-            ->filter(fn($p) => ($p->status ?? null) === 'approved');
-
-        if ($approvedPayments->isEmpty()) {
-            Log::info("MercadoPago webhook: orden #{$orderId} sin pagos aprobados aún.");
-            return response()->json(['status' => 'no_approved_payments'], 200);
-        }
-
-        $mpService = app(MercadoPagoService::class);
-        $mpService->processPayment($booking, $localPayment);
-
-        Log::info("MercadoPago webhook: orden #{$orderId} — pago aprobado para booking #{$booking->id}.");
-
-        return response()->json(['status' => 'processed'], 200);
+        return response()->json(['status' => $status], 200);
     }
 }

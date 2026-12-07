@@ -2,26 +2,23 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Enums\Role;
+use App\Enums\BookingCancelledBy;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\BookingCreateRequest;
 use App\Http\Resources\BookingResource;
-use App\Mail\BookingRefundNoticeMail;
 use App\Models\Therapists\Booking;
 use App\Models\Therapists\States\Booking\BookingCancelled;
 use App\Models\Therapists\States\Booking\BookingCompleted;
 use App\Models\Therapists\States\Booking\BookingConfirmed;
 use App\Models\Therapists\States\Booking\BookingPending;
 use App\Models\Therapists\States\Booking\BookingPendingPayment;
-use App\Models\User;
 use App\Services\BookingService;
+use App\Services\Bookings\BookingCancellationService;
 use App\Services\MercadoPagoService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 
 class BookingController extends Controller
 {
@@ -100,12 +97,13 @@ class BookingController extends Controller
      * POST /api/v1/bookings/{booking}/cancel
      *
      * El cliente cancela su turno (en cualquier estado salvo ya cancelado o
-     * finalizado). Si el turno estaba pago, se calcula el % a reembolsar
-     * (100% si faltan 24hs o más para el turno, 50% si falta menos) y se
-     * avisa por email al equipo para que lo transfiera manualmente — el
-     * sistema no procesa el reembolso.
+     * finalizado). Si el turno estaba pago se reembolsa automáticamente por
+     * Mercado Pago el 100% (faltan 24 hs o más) o el 50% (falta menos). Si
+     * MP rechaza el reembolso, el turno igual queda cancelado y se avisa por
+     * email a los admins para hacerlo a mano. Se notifica al local y al
+     * masajista (CU007).
      */
-    public function cancel(Request $request, Booking $booking): JsonResponse
+    public function cancel(Request $request, Booking $booking, BookingCancellationService $cancellation): JsonResponse
     {
         if ($booking->user_id !== $request->user()->id) {
             return response()->json(['message' => 'No autorizado.'], 403);
@@ -119,36 +117,19 @@ class BookingController extends Controller
             return response()->json(['message' => 'No se puede cancelar un turno ya finalizado.'], 422);
         }
 
-        $hasApprovedPayment = $booking->transaction?->hasApprovedPayment() ?? false;
-        $refundPercentage   = $hasApprovedPayment ? $booking->cancellationRefundPercentage() : null;
-        $refundAmount       = $hasApprovedPayment ? round(((float) $booking->price) * $refundPercentage / 100, 2) : null;
+        // R2/R3: 100% con 24 hs o más de anticipación, 50% con menos; el
+        // reembolso se pide solo a Mercado Pago (si falla, se avisa al admin).
+        $result = $cancellation->cancel($booking, BookingCancelledBy::CLIENT);
 
-        $booking->state->transitionTo(BookingCancelled::class);
-
-        if ($hasApprovedPayment) {
-            foreach (User::role(Role::ADMIN)->get() as $admin) {
-                try {
-                    Mail::to($admin->email)->send(
-                        new BookingRefundNoticeMail($booking, $refundPercentage, $refundAmount)
-                    );
-                } catch (\Throwable $e) {
-                    Log::warning('No se pudo enviar el aviso de reembolso al admin', [
-                        'booking_id' => $booking->id,
-                        'admin_id'   => $admin->id,
-                        'error'      => $e->getMessage(),
-                    ]);
-                }
-            }
-
-            $message = "El turno fue cancelado. Se te reembolsará el {$refundPercentage}% del monto abonado (\$" .
-                number_format($refundAmount, 0, ',', '.') .
-                ') de forma manual.';
-        } else {
-            $message = 'El turno fue cancelado.';
-        }
+        $message = match (true) {
+            $result->refunded() => "El turno fue cancelado. Te reembolsamos el {$result->percentage}% del monto abonado ({$result->formattedAmount()}) por Mercado Pago. Puede demorar unos días hábiles en verse reflejado.",
+            $result->failed() => "El turno fue cancelado. Te corresponde un reembolso del {$result->percentage}% del monto abonado ({$result->formattedAmount()}): lo vamos a procesar a la brevedad.",
+            default => 'El turno fue cancelado.',
+        };
 
         return response()->json([
             'message' => $message,
+            'refund'  => $result->toArray(),
             'data'    => BookingResource::make($booking),
         ]);
     }

@@ -38,4 +38,9 @@ class Payment extends Model
     {
         return $this->belongsTo(Transaction::class);
     }
+
+    public function refunds()
+    {
+        return $this->hasMany(PaymentRefund::class);
+    }
 }

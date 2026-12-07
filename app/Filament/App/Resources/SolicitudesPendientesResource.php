@@ -2,17 +2,16 @@
 
 namespace App\Filament\App\Resources;
 
+use App\Enums\BookingCancelledBy;
 use App\Enums\PaymentStatus;
 use App\Enums\Role;
-use App\Enums\TransactionStatus;
 use App\Filament\App\Concerns\RequiresActiveSubscription;
 use App\Filament\App\Resources\SolicitudesPendientesResource\Pages;
 use App\Models\Therapists\Booking;
-use App\Models\Therapists\States\Booking\BookingCancelled;
 use App\Models\Therapists\States\Booking\BookingCompleted;
 use App\Models\Therapists\States\Booking\BookingConfirmed;
 use App\Notifications\UserNotification;
-use App\Services\MercadoPagoService;
+use App\Services\Bookings\BookingCancellationService;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
@@ -175,50 +174,23 @@ class SolicitudesPendientesResource extends Resource
                             ->exists();
 
                         return $tieneSeña
-                            ? 'El cliente abonó un pago. Si cancelás, se emitirá el reembolso automáticamente y se notificará al cliente. ¿Cancelar igualmente?'
-                            : '¿Cancelar este turno? Se notificará al cliente.';
+                            ? 'El cliente abonó el turno. Si cancelás, se le reembolsará el 100% por Mercado Pago y se avisará al cliente y al masajista. ¿Cancelar igualmente?'
+                            : '¿Cancelar este turno? Se avisará al cliente y al masajista.';
                     })
                     ->visible(fn (Booking $record) => $record->state instanceof BookingConfirmed)
                     ->action(function (Booking $record): void {
-                        $record->loadMissing('transaction.payments');
+                        // R1: si cancela el local se reembolsa el 100% por Mercado Pago.
+                        $result = app(BookingCancellationService::class)->cancel($record, BookingCancelledBy::LOCAL);
 
-                        $approvedPayment = $record->transaction?->payments()
-                            ->where('payment_status', PaymentStatus::APPROVED)
-                            ->latest()
-                            ->first();
-
-                        $refundOk = true;
-
-                        if ($approvedPayment?->external_id) {
-                            $mpService = app(MercadoPagoService::class);
-                            $refundOk  = $mpService->refund($approvedPayment->external_id);
-
-                            if ($refundOk) {
-                                $approvedPayment->update(['payment_status' => PaymentStatus::REFUNDED]);
-                                $record->transaction->update(['status' => TransactionStatus::REFUNDED]);
-                            }
-                        }
-
-                        $record->state->transitionTo(BookingCancelled::class);
-
-                        if ($record->user) {
-                            $body = ($approvedPayment && $refundOk)
-                                ? "Tu turno del {$record->date} fue cancelado por el local. Tu Pago será reembolsado en los próximos días hábiles."
-                                : "Tu turno del {$record->date} fue cancelado por el local.";
-
-                            $record->user->notify(new UserNotification(
-                                title: 'Turno cancelado',
-                                body:  $body,
-                            ));
-                        }
-
-                        $title = $approvedPayment
-                            ? ($refundOk ? 'Turno cancelado y reembolso emitido' : 'Turno cancelado (el reembolso falló — revisá MP)')
-                            : 'Turno cancelado';
+                        $title = match (true) {
+                            $result->refunded() => 'Turno cancelado y reembolso emitido',
+                            $result->failed()   => 'Turno cancelado (el reembolso falló: se avisó al administrador)',
+                            default             => 'Turno cancelado',
+                        };
 
                         Notification::make()
                             ->title($title)
-                            ->color($refundOk ? 'warning' : 'danger')
+                            ->color($result->failed() ? 'danger' : 'warning')
                             ->send();
                     }),
             ])

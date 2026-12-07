@@ -1,0 +1,313 @@
+<?php
+
+namespace App\Services\Payments;
+
+use App\Enums\PaymentMethod;
+use App\Enums\PaymentStatus;
+use App\Models\Payments\Payment;
+use App\Models\Payments\ProcessedMercadoPagoPayment;
+use App\Models\Subscriptions\SubscriptionPayment;
+use App\Services\MercadoPagoService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * Procesa las notificaciones de Mercado Pago de reservas y de suscripciones.
+ *
+ * Seguridad (auditoría C4 / M1):
+ *  - El pago se vuelve a consultar en la API de MP (fuente de verdad): del
+ *    webhook solo se usa el id.
+ *  - external_reference tiene que corresponder al contexto ('booking:{id}' en
+ *    el webhook de reservas, 'subscription:{id}' en el de suscripciones). El
+ *    formato viejo (solo el número) se acepta únicamente si la preference del
+ *    pago coincide con la registrada en el sistema.
+ *  - El monto pagado tiene que cubrir el monto esperado.
+ *  - Cada pago de MP se aplica una sola vez (ver ProcessedMercadoPagoPayment).
+ *
+ * Los métodos devuelven un código de estado corto que se responde a MP (200).
+ */
+class MercadoPagoWebhookHandler
+{
+    public function __construct(
+        private readonly MercadoPagoService $mp,
+    ) {}
+
+    /**
+     * Tipo de notificación y id del recurso. MP manda dos formatos:
+     *  - Webhook: ?data.id=123&type=payment  + body {type, data: {id}}
+     *  - IPN:     ?id=123&topic=payment|merchant_order
+     *
+     * @return array{0: ?string, 1: ?string}
+     */
+    public static function notificationFrom(Request $request): array
+    {
+        $type = $request->input('type') ?? $request->input('topic');
+
+        $id = $request->input('data.id')
+            ?? $request->query('data_id')   // PHP convierte "data.id" del query string en "data_id"
+            ?? $request->input('id');
+
+        return [
+            is_string($type) ? $type : null,
+            is_scalar($id) && (string) $id !== '' ? (string) $id : null,
+        ];
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Reservas
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public function handleBookingNotification(?string $type, ?string $resourceId): string
+    {
+        if (! $resourceId || ! ctype_digit($resourceId)) {
+            return $type ? 'no_id' : 'ignored';
+        }
+
+        return match ($type) {
+            'payment' => $this->processBookingPayment($resourceId, null),
+            'merchant_order' => $this->fromMerchantOrder($resourceId, fn (string $paymentId, string $preferenceId) => $this->processBookingPayment($paymentId, $preferenceId)),
+            default => 'ignored',
+        };
+    }
+
+    private function processBookingPayment(string $mpPaymentId, ?string $knownPreferenceId): string
+    {
+        if ($this->alreadyProcessed($mpPaymentId)) {
+            return 'duplicate';
+        }
+
+        $mpPayment = $this->mp->getPaymentById((int) $mpPaymentId);
+
+        if (! $mpPayment) {
+            Log::warning("MP webhook reservas: pago #{$mpPaymentId} no encontrado en MP.");
+
+            return 'payment_not_found';
+        }
+
+        if (($mpPayment->status ?? null) !== 'approved') {
+            return 'not_approved';
+        }
+
+        $reference = MercadoPagoReference::parse($mpPayment->external_reference ?? null);
+
+        if (! $reference || ! $reference->mayBeBooking()) {
+            Log::warning("MP webhook reservas: el pago #{$mpPaymentId} no es de una reserva.", [
+                'external_reference' => $mpPayment->external_reference ?? null,
+            ]);
+
+            return 'wrong_reference';
+        }
+
+        $preferenceId = $knownPreferenceId ?? ($reference->isLegacy() ? $this->preferenceIdOf($mpPayment) : null);
+
+        $localPayment = match (true) {
+            $preferenceId !== null => Payment::where('preference_id', $preferenceId)->first(),
+            // Formato viejo sin preference verificable: no se acepta.
+            $reference->isLegacy() => null,
+            default => Payment::query()
+                ->whereHas('transaction', fn ($q) => $q->where('booking_id', $reference->id))
+                ->where('payment_method', PaymentMethod::MERCADO_PAGO)
+                ->latest('id')
+                ->first(),
+        };
+
+        $booking = $localPayment?->transaction?->booking;
+
+        if (! $localPayment || ! $booking) {
+            Log::warning("MP webhook reservas: no se encontró la reserva del pago #{$mpPaymentId}.", [
+                'external_reference' => $mpPayment->external_reference ?? null,
+                'preference_id' => $preferenceId,
+            ]);
+
+            return 'local_payment_not_found';
+        }
+
+        if ($booking->id !== $reference->id) {
+            Log::warning("MP webhook reservas: el pago #{$mpPaymentId} apunta a la reserva #{$reference->id} pero su preference es de la #{$booking->id}.");
+
+            return 'reference_mismatch';
+        }
+
+        if (! $this->amountCovers($mpPayment, (float) $localPayment->amount, $localPayment->currency)) {
+            Log::warning("MP webhook reservas: el monto del pago #{$mpPaymentId} no cubre la reserva #{$booking->id}.", [
+                'pagado' => $mpPayment->transaction_amount ?? null,
+                'esperado' => $localPayment->amount,
+            ]);
+
+            return 'amount_mismatch';
+        }
+
+        $outcome = $this->mp->processPayment($booking, $localPayment, $mpPayment);
+
+        Log::info("MP webhook reservas: pago #{$mpPaymentId} → reserva #{$booking->id}: {$outcome}.");
+
+        return $outcome === MercadoPagoService::PAYMENT_DUPLICATE ? 'duplicate' : 'processed';
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Suscripciones de locales
+    // ─────────────────────────────────────────────────────────────────────────
+
+    public function handleSubscriptionNotification(?string $type, ?string $resourceId): string
+    {
+        if (! $resourceId || ! ctype_digit($resourceId)) {
+            return $type ? 'no_id' : 'ignored';
+        }
+
+        return match ($type) {
+            'payment' => $this->processSubscriptionPayment($resourceId, null),
+            'merchant_order' => $this->fromMerchantOrder($resourceId, fn (string $paymentId, string $preferenceId) => $this->processSubscriptionPayment($paymentId, $preferenceId)),
+            default => 'ignored',
+        };
+    }
+
+    private function processSubscriptionPayment(string $mpPaymentId, ?string $knownPreferenceId): string
+    {
+        if ($this->alreadyProcessed($mpPaymentId)) {
+            return 'duplicate';
+        }
+
+        $mpPayment = $this->mp->getPaymentById((int) $mpPaymentId);
+
+        if (! $mpPayment) {
+            Log::warning("MP webhook suscripciones: pago #{$mpPaymentId} no encontrado en MP.");
+
+            return 'payment_not_found';
+        }
+
+        $reference = MercadoPagoReference::parse($mpPayment->external_reference ?? null);
+
+        if (! $reference || ! $reference->mayBeSubscription()) {
+            Log::warning("MP webhook suscripciones: el pago #{$mpPaymentId} no es de una suscripción.", [
+                'external_reference' => $mpPayment->external_reference ?? null,
+            ]);
+
+            return 'wrong_reference';
+        }
+
+        $preferenceId = $knownPreferenceId ?? ($reference->isLegacy() ? $this->preferenceIdOf($mpPayment) : null);
+
+        $payment = match (true) {
+            $preferenceId !== null => SubscriptionPayment::where('preference_id', $preferenceId)->first(),
+            $reference->isLegacy() => null,
+            default => SubscriptionPayment::where('subscription_id', $reference->id)
+                ->where('status', PaymentStatus::PENDING)
+                ->latest('id')
+                ->first(),
+        };
+
+        if (! $payment) {
+            Log::warning("MP webhook suscripciones: no se encontró el pago de suscripción del pago #{$mpPaymentId}.", [
+                'external_reference' => $mpPayment->external_reference ?? null,
+                'preference_id' => $preferenceId,
+            ]);
+
+            return 'local_payment_not_found';
+        }
+
+        if ($payment->subscription_id !== $reference->id) {
+            Log::warning("MP webhook suscripciones: el pago #{$mpPaymentId} apunta a la suscripción #{$reference->id} pero su preference es de la #{$payment->subscription_id}.");
+
+            return 'reference_mismatch';
+        }
+
+        $status = $mpPayment->status ?? null;
+
+        if ($status === 'approved') {
+            if (! $this->amountCovers($mpPayment, (float) $payment->amount, $payment->currency)) {
+                Log::warning("MP webhook suscripciones: el monto del pago #{$mpPaymentId} no cubre la suscripción #{$payment->subscription_id}.", [
+                    'pagado' => $mpPayment->transaction_amount ?? null,
+                    'esperado' => $payment->amount,
+                ]);
+
+                return 'amount_mismatch';
+            }
+
+            $processed = $this->mp->processSubscriptionPayment($payment->subscription, $payment, $mpPayment);
+
+            Log::info("MP webhook suscripciones: pago #{$mpPaymentId} → suscripción #{$payment->subscription_id}.", ['processed' => $processed]);
+
+            return $processed ? 'processed' : 'duplicate';
+        }
+
+        if (in_array($status, ['rejected', 'cancelled'], true)) {
+            if ($payment->status === PaymentStatus::PENDING) {
+                $payment->update(['status' => PaymentStatus::FAILED, 'external_id' => $mpPaymentId]);
+            }
+
+            return 'failed';
+        }
+
+        return 'not_approved';
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Comunes
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Merchant order cerrada: procesa cada pago aprobado, con la preference de
+     * la orden como dato verificado.
+     *
+     * @param  callable(string, string): string  $process
+     */
+    private function fromMerchantOrder(string $orderId, callable $process): string
+    {
+        $order = $this->mp->getMerchantOrderById((int) $orderId);
+
+        if (! $order) {
+            return 'order_not_found';
+        }
+
+        if (($order->status ?? null) !== 'closed') {
+            return 'order_not_closed';
+        }
+
+        $preferenceId = $order->preference_id ?? null;
+
+        if (! $preferenceId) {
+            return 'no_preference_id';
+        }
+
+        $results = collect($order->payments ?? [])
+            ->filter(fn ($p) => data_get($p, 'status') === 'approved' && data_get($p, 'id') !== null)
+            ->map(fn ($p) => $process((string) data_get($p, 'id'), (string) $preferenceId));
+
+        if ($results->isEmpty()) {
+            return 'no_approved_payments';
+        }
+
+        return $results->contains('processed') ? 'processed' : $results->first();
+    }
+
+    /** Webhook repetido de un pago ya aplicado: no hace falta ni consultar a MP. */
+    private function alreadyProcessed(string $mpPaymentId): bool
+    {
+        return ProcessedMercadoPagoPayment::where('mp_payment_id', $mpPaymentId)->exists();
+    }
+
+    /** Preference del pago, obtenida de su merchant order en MP. */
+    private function preferenceIdOf(object $mpPayment): ?string
+    {
+        $orderId = data_get($mpPayment, 'order.id');
+
+        if (! $orderId) {
+            return null;
+        }
+
+        $preferenceId = $this->mp->getMerchantOrderById((int) $orderId)?->preference_id ?? null;
+
+        return $preferenceId ? (string) $preferenceId : null;
+    }
+
+    private function amountCovers(object $mpPayment, float $expected, ?string $currency): bool
+    {
+        $paidCurrency = $mpPayment->currency_id ?? null;
+
+        if ($paidCurrency && $currency && strtoupper($paidCurrency) !== strtoupper($currency)) {
+            return false;
+        }
+
+        return round((float) ($mpPayment->transaction_amount ?? 0), 2) >= round($expected, 2);
+    }
+}

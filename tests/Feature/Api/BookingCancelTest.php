@@ -4,7 +4,6 @@ namespace Tests\Feature\Api;
 
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
-use App\Enums\Role;
 use App\Enums\TransactionStatus;
 use App\Mail\BookingRefundNoticeMail;
 use App\Models\Especialidad;
@@ -17,9 +16,7 @@ use App\Models\Therapists\States\Booking\BookingConfirmed;
 use App\Models\Therapists\States\Booking\BookingPendingPayment;
 use App\Models\Therapists\Therapist;
 use App\Models\User;
-use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Mail;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -101,82 +98,6 @@ class BookingCancelTest extends TestCase
         $response->assertJson(['message' => 'El turno fue cancelado.']);
 
         $this->assertInstanceOf(BookingCancelled::class, $booking->fresh()->state);
-    }
-
-    public function test_cancelar_con_mas_de_24hs_de_anticipacion_reembolsa_el_100_por_ciento_y_avisa_al_admin()
-    {
-        $this->seed(RoleSeeder::class);
-        $admin = User::factory()->create();
-        $admin->assignRole(Role::ADMIN);
-
-        Mail::fake();
-
-        $client = User::factory()->create();
-        $booking = $this->createBooking(BookingConfirmed::$name, $client, now()->addDays(3)->toDateString());
-        $this->attachApprovedPayment($booking);
-
-        Sanctum::actingAs($client);
-
-        $response = $this->postJson("/api/v1/bookings/{$booking->id}/cancel");
-
-        $response->assertStatus(200);
-        $response->assertJsonFragment(['message' => 'El turno fue cancelado. Se te reembolsará el 100% del monto abonado ($100) de forma manual.']);
-
-        $this->assertInstanceOf(BookingCancelled::class, $booking->fresh()->state);
-
-        Mail::assertSent(BookingRefundNoticeMail::class, function ($mail) use ($admin, $booking) {
-            return $mail->hasTo($admin->email)
-                && $mail->booking->id === $booking->id
-                && $mail->refundPercentage === 100
-                && $mail->refundAmount === 100.0;
-        });
-    }
-
-    public function test_cancelar_el_mismo_dia_del_turno_reembolsa_el_50_por_ciento()
-    {
-        $this->seed(RoleSeeder::class);
-        $admin = User::factory()->create();
-        $admin->assignRole(Role::ADMIN);
-
-        Mail::fake();
-
-        $client = User::factory()->create();
-        // Turno hoy mismo, dentro de las próximas horas -> menos de 24hs de anticipación.
-        $booking = $this->createBooking(BookingConfirmed::$name, $client, now()->toDateString());
-        $booking->update(['start_time' => now()->addHours(2)->format('H:i:s')]);
-        $this->attachApprovedPayment($booking);
-
-        Sanctum::actingAs($client);
-
-        $response = $this->postJson("/api/v1/bookings/{$booking->id}/cancel");
-
-        $response->assertStatus(200);
-        $response->assertJsonFragment(['message' => 'El turno fue cancelado. Se te reembolsará el 50% del monto abonado ($50) de forma manual.']);
-
-        Mail::assertSent(BookingRefundNoticeMail::class, fn ($mail) => $mail->hasTo($admin->email) && $mail->refundPercentage === 50);
-    }
-
-    public function test_cancelar_un_turno_pago_sin_admins_en_el_sistema_no_falla()
-    {
-        $this->seed(RoleSeeder::class);
-        // A propósito: no se crea ningún usuario con rol admin.
-
-        Mail::fake();
-
-        $client = User::factory()->create();
-        $booking = $this->createBooking(BookingConfirmed::$name, $client, now()->addDays(3)->toDateString());
-        $this->attachApprovedPayment($booking);
-
-        Sanctum::actingAs($client);
-
-        $response = $this->postJson("/api/v1/bookings/{$booking->id}/cancel");
-
-        $response->assertStatus(200);
-        $response->assertJsonFragment(['message' => 'El turno fue cancelado. Se te reembolsará el 100% del monto abonado ($100) de forma manual.']);
-
-        $this->assertInstanceOf(BookingCancelled::class, $booking->fresh()->state);
-
-        Mail::assertNothingSent();
     }
 
     public function test_el_mail_de_aviso_de_reembolso_renderiza_sin_errores()

@@ -17,6 +17,8 @@ class BookingRefundNoticeMail extends Mailable
         public readonly Booking $booking,
         public readonly int $refundPercentage,
         public readonly float $refundAmount,
+        // Motivo por el que falló el reembolso automático por Mercado Pago.
+        public readonly ?string $refundError = null,
     ) {}
 
     public function envelope(): Envelope

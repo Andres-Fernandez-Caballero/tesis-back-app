@@ -109,6 +109,34 @@ class Booking extends Model
         return Carbon::parse("{$this->date} {$this->start_time}");
     }
 
+    /** Fecha del turno para los textos que ve el usuario (dd/mm/aaaa). */
+    public function displayDate(): string
+    {
+        return Carbon::parse($this->date)->format('d/m/Y');
+    }
+
+    /** Hora de inicio del turno para los textos que ve el usuario (hh:mm). */
+    public function displayStartTime(): string
+    {
+        return substr((string) $this->start_time, 0, 5);
+    }
+
+    /**
+     * ¿Hay otra reserva activa del mismo masajista que se superpone con este
+     * horario? Se usa al reactivar un turno por pago tardío (auditoría M1).
+     */
+    public function hasScheduleConflict(): bool
+    {
+        return static::query()
+            ->whereKeyNot($this->getKey())
+            ->where('therapist_id', $this->therapist_id)
+            ->whereDate('date', Carbon::parse($this->date)->toDateString())
+            ->where('start_time', '<', $this->end_time)
+            ->where('end_time', '>', $this->start_time)
+            ->whereState('state', [BookingPendingPayment::class, BookingPending::class, BookingConfirmed::class])
+            ->exists();
+    }
+
     public function originalAppointmentDateTime(): Carbon
     {
         return Carbon::parse("{$this->original_date} {$this->original_start_time}");

@@ -24,7 +24,7 @@
             <h1>Reembolso manual pendiente</h1>
         </div>
         <div class="body">
-            <p>Un cliente canceló un turno pago. Este reembolso <strong>no se procesa automáticamente</strong> — hay que transferirlo por fuera del sistema.</p>
+            <p>Se canceló un turno pago y el <strong>reembolso automático por Mercado Pago no se pudo completar</strong>. Hay que hacerlo a mano (desde la actividad de Mercado Pago o por transferencia).</p>
 
             <div class="details">
                 <div class="row"><span class="label">Turno</span><span class="value">#{{ $booking->id }}</span></div>
@@ -33,9 +33,12 @@
                 <div class="row"><span class="label">Fecha del turno</span><span class="value">{{ \Carbon\Carbon::parse($booking->date)->format('d/m/Y') }} {{ substr($booking->start_time, 0, 5) }}</span></div>
                 <div class="row"><span class="label">Monto abonado</span><span class="value">$ {{ number_format((float) $booking->price, 0, ',', '.') }}</span></div>
                 <div class="row"><span class="label">% a reembolsar</span><span class="value">{{ $refundPercentage }}%</span></div>
+                @if ($refundError)
+                    <div class="row"><span class="label">Error de Mercado Pago</span><span class="value">{{ $refundError }}</span></div>
+                @endif
             </div>
 
-            <p>Monto a transferir:</p>
+            <p>Monto a reembolsar:</p>
             <p class="amount">$ {{ number_format($refundAmount, 0, ',', '.') }}</p>
         </div>
     </div>

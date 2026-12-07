@@ -48,4 +48,12 @@ return [
     */
     'public_url' => env('MP_PUBLIC_URL'),
 
+    /*
+    | Clave secreta de los webhooks (panel de MP > Tus integraciones > tu
+    | aplicación > Webhooks > "Clave secreta"). Con valor, se rechazan las
+    | notificaciones sin firma x-signature válida; vacía, solo se loguea un
+    | warning (útil en desarrollo).
+    */
+    'webhook_secret' => env('MP_WEBHOOK_SECRET'),
+
 ];

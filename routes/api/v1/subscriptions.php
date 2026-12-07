@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\SubscriptionsController;
+use App\Http\Middleware\VerifyMercadoPagoSignature;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
@@ -10,6 +11,7 @@ Route::prefix('subscriptions')
 
         // POST /api/v1/subscriptions/webhook/mercado-pago
         Route::post('/webhook/mercado-pago', [SubscriptionsController::class, 'mercadoPagoWebhook'])
+            ->middleware(VerifyMercadoPagoSignature::class)
             ->name('subscriptions.webhook.mercado-pago');
 
         // ─────────────────────────────────────────────────────────────────────

@@ -10,6 +10,8 @@ enum TransactionStatus: string implements HasLabel
     case COMPLETED = 'completed';
     case FAILED = 'failed';
     case REFUNDED = 'refunded';
+    // Reembolso parcial (R3: el cliente cancela con menos de 24 hs y se le devuelve el 50%).
+    case PARTIALLY_REFUNDED = 'partially_refunded';
 
     public function getLabel(): ?string
     {
