@@ -26,7 +26,7 @@ class BookingRefundNoticeMail extends Mailable
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: "Reembolso manual pendiente — Turno #{$this->booking->id}",
+            subject: "Reembolso pendiente — Turno #{$this->booking->id}",
         );
     }
 

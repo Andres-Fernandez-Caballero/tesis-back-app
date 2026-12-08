@@ -172,6 +172,92 @@ class BookingCancellationService
     }
 
     /**
+     * CU009, flujo alternativo: el admin reintenta un reembolso que Mercado
+     * Pago rechazó. Se reusa el mismo registro (mismo % y monto). El registro
+     * y el pago se bloquean y el intento pasa a "pendiente" ANTES de llamar a
+     * MP, así un doble click no pide dos reembolsos.
+     *
+     * @throws RefundNotRetryableException si el reembolso no está fallido
+     */
+    public function retryRefund(PaymentRefund $refund): BookingCancellationResult
+    {
+        [$refund, $payment, $previousStatus] = DB::transaction(function () use ($refund) {
+            $locked = PaymentRefund::query()->whereKey($refund->getKey())->lockForUpdate()->firstOrFail();
+            $payment = Payment::query()->whereKey($locked->payment_id)->lockForUpdate()->firstOrFail();
+
+            // Fallido tras una cancelación → el pago quedó APPROVED; fallido por pago duplicado → REFUND_PENDING.
+            $previousStatus = $payment->payment_status;
+            if ($locked->status !== PaymentRefund::STATUS_FAILED
+                || ! in_array($previousStatus, [PaymentStatus::APPROVED, PaymentStatus::REFUND_PENDING], true)) {
+                throw RefundNotRetryableException::notFailed();
+            }
+
+            $locked->update(['status' => PaymentRefund::STATUS_PENDING, 'error' => null]);
+            $payment->update(['payment_status' => PaymentStatus::REFUND_PENDING]);
+
+            return [$locked, $payment, $previousStatus];
+        });
+
+        $percentage = $refund->percentage;
+        $amount = (float) $refund->amount;
+        $outcome = $this->requestRefund($payment, $percentage, $amount);
+        $booking = $payment->transaction?->booking;
+        $isDuplicate = $previousStatus === PaymentStatus::REFUND_PENDING;
+
+        DB::transaction(function () use ($refund, $payment, $previousStatus, $outcome, $percentage, $booking, $isDuplicate) {
+            $refund->update([
+                'status' => $outcome->successful ? PaymentRefund::STATUS_SUCCEEDED : PaymentRefund::STATUS_FAILED,
+                'mp_refund_id' => $outcome->refundId,
+                'error' => $outcome->error,
+            ]);
+
+            if (! $outcome->successful) {
+                $payment->update(['payment_status' => $previousStatus]);
+
+                return;
+            }
+
+            $full = $percentage >= 100;
+            $payment->update(['payment_status' => $full ? PaymentStatus::REFUNDED : PaymentStatus::PARTIALLY_REFUNDED]);
+
+            // El pago duplicado no es el pago de la reserva: la transacción no cambia.
+            if (! $isDuplicate) {
+                $booking?->transaction?->update([
+                    'status' => $full ? TransactionStatus::REFUNDED : TransactionStatus::PARTIALLY_REFUNDED,
+                ]);
+            }
+        });
+
+        $result = new BookingCancellationResult(
+            $outcome->successful ? BookingCancellationResult::REFUND_REFUNDED : BookingCancellationResult::REFUND_FAILED,
+            $percentage,
+            $amount,
+        );
+
+        if (! $outcome->successful) {
+            Log::error('Reintento de reembolso rechazado por Mercado Pago', [
+                'refund_id' => $refund->id, 'payment_id' => $payment->id, 'error' => $outcome->error,
+            ]);
+
+            return $result;
+        }
+
+        Log::info("Reembolso del {$percentage}% emitido al reintentar", [
+            'refund_id' => $refund->id, 'payment_id' => $payment->id, 'booking_id' => $booking?->id, 'amount' => $amount,
+        ]);
+
+        if ($booking) {
+            $booking->loadMissing('user');
+            $this->notifyMany([$booking->user], new UserNotification(
+                title: 'Reembolso emitido',
+                body: "Te devolvimos el {$percentage}% ({$result->formattedAmount()}) del turno del {$booking->displayDate()} por Mercado Pago; puede demorar unos días hábiles en verse reflejado.",
+            ));
+        }
+
+        return $result;
+    }
+
+    /**
      * Marca el pago como "reembolso en curso" y registra el intento pendiente.
      * Llamarlo dentro de una transacción con el pago bloqueado (lockForUpdate).
      */

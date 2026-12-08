@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Reembolso manual pendiente — BodyFix</title>
+    <title>Reembolso pendiente — BodyFix</title>
     <style>
         body { font-family: 'Segoe UI', Arial, sans-serif; background: #f5f5f5; margin: 0; padding: 0; }
         .container { max-width: 600px; margin: 40px auto; background: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 2px 12px rgba(0,0,0,0.08); }
@@ -21,13 +21,13 @@
 <body>
     <div class="container">
         <div class="header">
-            <h1>Reembolso manual pendiente</h1>
+            <h1>Reembolso pendiente</h1>
         </div>
         <div class="body">
             @if ($duplicatePayment ?? false)
-                <p>Llegó un <strong>pago duplicado</strong> para un turno que ya estaba pago y el <strong>reembolso automático por Mercado Pago no se pudo completar</strong>. Hay que devolver ese pago extra a mano (desde la actividad de Mercado Pago o por transferencia).</p>
+                <p>Llegó un <strong>pago duplicado</strong> para un turno que ya estaba pago y el <strong>reembolso automático por Mercado Pago no se pudo completar</strong>. Reintentalo desde el panel del admin, en <strong>Reembolsos</strong> → <strong>Reintentar</strong>. Si sigue fallando, devolvé ese pago extra a mano (desde la actividad de Mercado Pago o por transferencia).</p>
             @else
-                <p>Se canceló un turno pago y el <strong>reembolso automático por Mercado Pago no se pudo completar</strong>. Hay que hacerlo a mano (desde la actividad de Mercado Pago o por transferencia).</p>
+                <p>Se canceló un turno pago y el <strong>reembolso automático por Mercado Pago no se pudo completar</strong>. Reintentalo desde el panel del admin, en <strong>Reembolsos</strong> → <strong>Reintentar</strong>. Si sigue fallando, hacelo a mano (desde la actividad de Mercado Pago o por transferencia).</p>
             @endif
 
             <div class="details">
