@@ -72,9 +72,19 @@ class PasswordResetCodeService
             $this->failInvalidCode();
         }
 
+        // Fase 4 (M5): se "gasta" el intento en la base de forma atómica ANTES de comparar el código,
+        // así varios requests en paralelo no pueden probar más de MAX_ATTEMPTS códigos.
+        $reservado = PasswordResetCode::whereKey($resetCode->getKey())
+            ->where('attempts', '<', self::MAX_ATTEMPTS)
+            ->increment('attempts');
+
+        if ($reservado === 0) {
+            $resetCode->delete();
+            $this->failInvalidCode();
+        }
+
         if (! Hash::check($code, $resetCode->code_hash)) {
-            $resetCode->increment('attempts');
-            if ($resetCode->attempts >= self::MAX_ATTEMPTS) {
+            if ($resetCode->fresh()?->attempts >= self::MAX_ATTEMPTS) {
                 $resetCode->delete();
             }
             $this->failInvalidCode();

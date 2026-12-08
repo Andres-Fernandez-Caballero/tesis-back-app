@@ -45,7 +45,7 @@ class ReembolsoResource extends Resource
     /** Badge rojo con la cantidad de reembolsos fallidos (pendientes de resolver). */
     public static function getNavigationBadge(): ?string
     {
-        $fallidos = PaymentRefund::where('status', PaymentRefund::STATUS_FAILED)->count();
+        $fallidos = PaymentRefund::requiresAdmin()->count(); // fallidos y "En curso" trabados
 
         return $fallidos > 0 ? (string) $fallidos : null;
     }
@@ -123,7 +123,7 @@ class ReembolsoResource extends Resource
                     ->tooltip('Volver a pedirle el reembolso a Mercado Pago')
                     ->icon('heroicon-o-arrow-path')
                     ->color('warning')
-                    ->visible(fn (PaymentRefund $record) => $record->status === PaymentRefund::STATUS_FAILED)
+                    ->visible(fn (PaymentRefund $record) => $record->needsAttention())
                     ->requiresConfirmation()
                     ->modalHeading('Reintentar reembolso')
                     ->modalDescription(fn (PaymentRefund $record) => 'Se le vuelve a pedir a Mercado Pago la devolución de $'
@@ -154,7 +154,7 @@ class ReembolsoResource extends Resource
                     ->tooltip('Registrar que la plata se devolvió por fuera de BodyFix (actividad de Mercado Pago o transferencia)')
                     ->icon('heroicon-o-check-circle')
                     ->color('gray')
-                    ->visible(fn (PaymentRefund $record) => $record->status === PaymentRefund::STATUS_FAILED)
+                    ->visible(fn (PaymentRefund $record) => $record->needsAttention())
                     ->modalHeading('Marcar como devuelto a mano')
                     ->modalDescription(fn (PaymentRefund $record) => 'Usalo solo si ya le devolviste $'
                         .number_format((float) $record->amount, 0, ',', '.')." ({$record->percentage}%) al cliente por fuera de BodyFix. "

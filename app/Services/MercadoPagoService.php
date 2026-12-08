@@ -72,17 +72,17 @@ class MercadoPagoService
 
         $payload = [
             'items' => [[
-                'id'          => 'booking_' . $bookingId,
-                'title'       => "Booking #{$bookingId}",
-                'quantity'    => 1,
-                'unit_price'  => (float) $booking->transaction->amount,
+                'id' => 'booking_'.$bookingId,
+                'title' => "Booking #{$bookingId}",
+                'quantity' => 1,
+                'unit_price' => (float) $booking->transaction->amount,
                 'currency_id' => 'ARS',
             ]],
-            'notification_url'   => $this->publicRoute('payments.webhook.mercado-pago'),
+            'notification_url' => $this->publicRoute('payments.webhook.mercado-pago'),
             // Prefijo para que el pago no se pueda usar en el webhook de suscripciones (C4).
             'external_reference' => MercadoPagoReference::forBooking($bookingId),
-            'back_urls'          => $backUrls,
-            'auto_return'        => 'approved',
+            'back_urls' => $backUrls,
+            'auto_return' => 'approved',
         ];
 
         Log::debug('MercadoPagoService: payload para crear preference', ['payload' => $payload]);
@@ -93,9 +93,9 @@ class MercadoPagoService
             // Loguear la respuesta completa de MP para diagnóstico
             $apiResponse = $e->getApiResponse();
             Log::error('MercadoPagoService: error creando preference', [
-                'status_code'   => $apiResponse?->getStatusCode(),
+                'status_code' => $apiResponse?->getStatusCode(),
                 'response_body' => $apiResponse?->getContent(),
-                'payload_sent'  => $payload,
+                'payload_sent' => $payload,
             ]);
             throw $e;
         }
@@ -103,7 +103,7 @@ class MercadoPagoService
             'preference_id' => $preference->id,
             'notification_url' => $preference->notification_url,
             'external_reference' => $preference->external_reference,
-            'init_point'    => $preference->init_point,
+            'init_point' => $preference->init_point,
             'sandbox_init_point' => $preference->sandbox_init_point,
         ]);
         $url = $this->checkoutUrl($preference);
@@ -122,12 +122,14 @@ class MercadoPagoService
     public function getMerchantOrderById(int $orderId): ?object
     {
         try {
-            $client = new MerchantOrderClient();
+            $client = new MerchantOrderClient;
+
             return $client->get($orderId);
         } catch (\Throwable $e) {
             Log::warning("MercadoPagoService: error obteniendo merchant order #{$orderId}", [
                 'error' => $e->getMessage(),
             ]);
+
             return null;
         }
     }
@@ -139,12 +141,14 @@ class MercadoPagoService
     public function getPaymentById(int $paymentId): ?object
     {
         try {
-            $client = new PaymentClient();
+            $client = new PaymentClient;
+
             return $client->get($paymentId);
         } catch (\Throwable $e) {
             Log::warning("MercadoPagoService: error obteniendo payment #{$paymentId}", [
                 'error' => $e->getMessage(),
             ]);
+
             return null;
         }
     }
@@ -418,6 +422,35 @@ class MercadoPagoService
     }
 
     /**
+     * Fase 4 (revisión #2): cuánto ya devolvió MP de un pago (suma de sus reembolsos
+     * vigentes). Se consulta antes de reintentar, porque un timeout puede haber dejado
+     * un reembolso hecho en MP que acá figura como fallido. null = no se pudo consultar.
+     */
+    public function refundedAmount(string $mpPaymentId): ?float
+    {
+        if (! ctype_digit($mpPaymentId)) {
+            return null;
+        }
+
+        MercadoPagoConfig::setAccessToken((string) config('mercadopago.access_token'));
+
+        try {
+            $refunds = $this->refundClient()->list((int) $mpPaymentId)->data ?? [];
+
+            return round(collect($refunds)
+                ->map(fn ($r) => (array) $r)
+                ->reject(fn (array $r) => in_array($r['status'] ?? null, ['rejected', 'cancelled'], true))
+                ->sum(fn (array $r) => (float) ($r['amount'] ?? 0)), 2);
+        } catch (\Throwable $e) {
+            Log::warning("MercadoPagoService: no se pudieron consultar los reembolsos del pago #{$mpPaymentId}", [
+                'error' => $e->getMessage(),
+            ]);
+
+            return null;
+        }
+    }
+
+    /**
      * Clientes del SDK (son clases final): se crean acá para que los tests los
      * puedan reemplazar sin llamar a la API real.
      *
@@ -459,17 +492,17 @@ class MercadoPagoService
 
         $payload = [
             'items' => [[
-                'id'          => 'subscription_' . $subscriptionId,
-                'title'       => 'Suscripción BodyFix — ' . $payment->period_start->format('m/Y'),
-                'quantity'    => 1,
-                'unit_price'  => (float) $payment->amount,
+                'id' => 'subscription_'.$subscriptionId,
+                'title' => 'Suscripción BodyFix — '.$payment->period_start->format('m/Y'),
+                'quantity' => 1,
+                'unit_price' => (float) $payment->amount,
                 'currency_id' => 'ARS',
             ]],
-            'notification_url'   => $this->publicRoute('subscriptions.webhook.mercado-pago'),
+            'notification_url' => $this->publicRoute('subscriptions.webhook.mercado-pago'),
             // Prefijo para que el pago no se pueda usar en el webhook de reservas (C4).
             'external_reference' => MercadoPagoReference::forSubscription($subscriptionId),
-            'back_urls'          => $backUrls,
-            'auto_return'        => 'approved',
+            'back_urls' => $backUrls,
+            'auto_return' => 'approved',
         ];
 
         Log::debug('MercadoPagoService: payload para crear preference de suscripción', ['payload' => $payload]);
@@ -479,9 +512,9 @@ class MercadoPagoService
         } catch (\MercadoPago\Exceptions\MPApiException $e) {
             $apiResponse = $e->getApiResponse();
             Log::error('MercadoPagoService: error creando preference de suscripción', [
-                'status_code'   => $apiResponse?->getStatusCode(),
+                'status_code' => $apiResponse?->getStatusCode(),
                 'response_body' => $apiResponse?->getContent(),
-                'payload_sent'  => $payload,
+                'payload_sent' => $payload,
             ]);
             throw $e;
         }
@@ -489,8 +522,8 @@ class MercadoPagoService
         $url = $this->checkoutUrl($preference);
 
         return [
-            'init_point'     => $url,
-            'preference_id'  => $preference->id,
+            'init_point' => $url,
+            'preference_id' => $preference->id,
         ];
     }
 
@@ -577,7 +610,7 @@ class MercadoPagoService
         $base = rtrim((string) config('mercadopago.public_url'), '/');
 
         return $base !== ''
-            ? $base . route($name, $parameters, false)
+            ? $base.route($name, $parameters, false)
             : route($name, $parameters);
     }
 }

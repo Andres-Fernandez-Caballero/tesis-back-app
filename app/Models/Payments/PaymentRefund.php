@@ -46,4 +46,21 @@ class PaymentRefund extends Model
     {
         return $this->belongsTo(Payment::class);
     }
+
+    /** Minutos tras los cuales un reembolso "En curso" se considera trabado (se cortó el proceso). */
+    public const STUCK_AFTER_MINUTES = 10;
+
+    /** Fase 4 (revisión #3): fallido, o "En curso" hace demasiado → lo tiene que resolver el admin. */
+    public function needsAttention(): bool
+    {
+        return $this->status === self::STATUS_FAILED
+            || ($this->status === self::STATUS_PENDING && $this->updated_at?->lte(now()->subMinutes(self::STUCK_AFTER_MINUTES)));
+    }
+
+    public function scopeRequiresAdmin(\Illuminate\Database\Eloquent\Builder $query): void
+    {
+        $query->where(fn ($q) => $q->where('status', self::STATUS_FAILED)
+            ->orWhere(fn ($q) => $q->where('status', self::STATUS_PENDING)
+                ->where('updated_at', '<=', now()->subMinutes(self::STUCK_AFTER_MINUTES))));
+    }
 }

@@ -192,9 +192,10 @@ class BookingCancellationService
 
         $percentage = $refund->percentage;
         $amount = (float) $refund->amount;
-        $outcome = $this->requestRefund($payment, $percentage, $amount);
+        $outcome = $this->requestRefund($payment, $percentage, $amount, reconcile: true);
         $booking = $payment->transaction?->booking;
-        $isDuplicate = $previousStatus === PaymentStatus::REFUND_PENDING;
+        $isDuplicate = $this->isDuplicatePayment($booking);
+        $previousStatus = $isDuplicate ? PaymentStatus::REFUND_PENDING : PaymentStatus::APPROVED;
 
         DB::transaction(function () use ($refund, $payment, $previousStatus, $outcome, $percentage, $booking, $isDuplicate) {
             $refund->update([
@@ -254,7 +255,7 @@ class BookingCancellationService
                 'resolved_by' => $admin->id,
                 'manual_note' => filled($note) ? trim($note) : null,
             ]);
-            $this->markPaymentRefunded($payment, $locked->percentage, $booking, $previousStatus === PaymentStatus::REFUND_PENDING);
+            $this->markPaymentRefunded($payment, $locked->percentage, $booking, $this->isDuplicatePayment($booking));
 
             return [$locked, $payment, $booking];
         });
@@ -282,12 +283,22 @@ class BookingCancellationService
         $payment = Payment::query()->whereKey($locked->payment_id)->lockForUpdate()->firstOrFail();
         $previousStatus = $payment->payment_status;
 
-        if ($locked->status !== PaymentRefund::STATUS_FAILED
+        if (! $locked->needsAttention()
             || ! in_array($previousStatus, [PaymentStatus::APPROVED, PaymentStatus::REFUND_PENDING], true)) {
             throw RefundNotRetryableException::notFailed();
         }
 
         return [$locked, $payment, $previousStatus];
+    }
+
+    /**
+     * El reembolso de un pago de más (duplicado) no cancela el turno, que sigue vigente;
+     * el de una cancelación sí. Sirve también para reembolsos "En curso" trabados,
+     * donde el estado del pago (REFUND_PENDING) no alcanza para distinguirlos.
+     */
+    private function isDuplicatePayment(?Booking $booking): bool
+    {
+        return $booking !== null && ! $booking->state instanceof \App\Models\Therapists\States\Booking\BookingCancelled;
     }
 
     private function markPaymentRefunded(Payment $payment, int $percentage, ?Booking $booking, bool $isDuplicate): void
@@ -391,7 +402,7 @@ class BookingCancellationService
         return new BookingCancellationResult(BookingCancellationResult::REFUND_FAILED, $percentage, $amount);
     }
 
-    private function requestRefund(Payment $payment, int $percentage, float $amount): RefundOutcome
+    private function requestRefund(Payment $payment, int $percentage, float $amount, bool $reconcile = false): RefundOutcome
     {
         // Pagos simulados (PaymentMethod::FAKE): no hay nada que devolver en MP.
         if ($payment->payment_method === PaymentMethod::FAKE) {
@@ -400,6 +411,25 @@ class BookingCancellationService
 
         if (! $payment->external_id) {
             return RefundOutcome::failure('El pago no tiene el id de Mercado Pago: no se puede reembolsar automáticamente.');
+        }
+
+        // Fase 4 (revisión #2): en un reintento, primero se mira si MP ya lo devolvió
+        // (un timeout pudo dejarlo hecho). Si no se puede saber, no se arriesga un doble reembolso.
+        if ($reconcile) {
+            $mp = app(MercadoPagoService::class);
+            $yaDevuelto = $mp->refundedAmount($payment->external_id);
+
+            if ($yaDevuelto === null) {
+                return RefundOutcome::failure('No se pudo consultar en Mercado Pago si ya estaba devuelto. Revisalo en la cuenta de MP y probá de nuevo o marcalo a mano.');
+            }
+
+            if ($yaDevuelto + 0.01 >= $amount) {
+                return RefundOutcome::success();
+            }
+
+            if ($yaDevuelto > 0) {
+                return $mp->refund($payment->external_id, round($amount - $yaDevuelto, 2));
+            }
         }
 
         // Sin monto = reembolso total en MP; con monto = parcial.

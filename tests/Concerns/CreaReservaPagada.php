@@ -131,17 +131,21 @@ trait CreaReservaPagada
      * Reemplaza solo refund() del servicio de MP (nunca se llama a la API real).
      * Devuelve las llamadas registradas: [[mpPaymentId, amount], ...].
      */
-    protected function fakeRefunds(?RefundOutcome $outcome = null): \ArrayObject
+    /**
+     * @param  float|null  $yaReembolsadoEnMp  lo que MP ya tiene devuelto de ese pago (null = no se pudo consultar)
+     */
+    protected function fakeRefunds(?RefundOutcome $outcome = null, ?float $yaReembolsadoEnMp = 0.0): \ArrayObject
     {
         $calls = new \ArrayObject;
         $outcome ??= RefundOutcome::success('refund-1');
 
-        $this->partialMock(MercadoPagoService::class, function (MockInterface $mock) use ($calls, $outcome) {
+        $this->partialMock(MercadoPagoService::class, function (MockInterface $mock) use ($calls, $outcome, $yaReembolsadoEnMp) {
             $mock->shouldReceive('refund')->andReturnUsing(function (string $id, ?float $amount = null) use ($calls, $outcome) {
                 $calls[] = [$id, $amount];
 
                 return $outcome;
             });
+            $mock->shouldReceive('refundedAmount')->andReturn($yaReembolsadoEnMp);
         });
 
         return $calls;
