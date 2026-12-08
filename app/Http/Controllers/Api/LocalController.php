@@ -15,6 +15,7 @@ use App\Models\Therapists\States\Booking\BookingConfirmed;
 use App\Models\Therapists\States\Booking\BookingPending;
 use App\Models\Therapists\States\Booking\BookingPendingPayment;
 use App\Services\LocalAvailabilityService;
+use App\Support\BarriosCaba;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,10 +27,25 @@ class LocalController extends Controller
         private readonly LocalAvailabilityService $localAvailabilityService,
     ) {}
 
-    /** GET /api/v1/locals */
-    public function index(): JsonResponse
+    /** GET /api/v1/locals?q=&barrio=  (CU006: búsqueda por texto y filtro por barrio de CABA) */
+    public function index(Request $request): JsonResponse
     {
+        $data = $request->validate([
+            'q' => ['nullable', 'string', 'max:100'],
+            'barrio' => ['nullable', 'string', \Illuminate\Validation\Rule::in(BarriosCaba::all())],
+        ], [
+            'barrio.in' => 'Elegí un barrio de CABA.',
+        ]);
+
         $locals = Local::where('status', LocalStatus::ACTIVE)
+            ->when($data['barrio'] ?? null, fn ($q, $barrio) => $q->where('localidad', $barrio))
+            ->when(trim($data['q'] ?? ''), function ($q, $texto) {
+                $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_strtolower($texto)).'%';
+                $q->where(fn ($w) => $w
+                    ->whereRaw('LOWER(nombre_local) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(descripcion) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(localidad) LIKE ?', [$like]));
+            })
             ->withAvg('reviews', 'local_score')
             ->withCount('reviews')
             ->orderBy('nombre_local')

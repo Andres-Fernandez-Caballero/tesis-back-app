@@ -56,7 +56,7 @@ class StoreLocalRegistrationRequest extends FormRequest
             'email' => ['required', 'email', 'max:200', $this->notTaken('email', 'email')],
             'telefono' => 'required|string|max:20',
             'descripcion' => 'nullable|string|max:1000',
-            'localidad' => 'required|string|max:100',
+            'localidad' => ['required', 'string', \Illuminate\Validation\Rule::in(\App\Support\BarriosCaba::all())],
             'latitude' => 'nullable|numeric|between:-90,90',
             'longitude' => 'nullable|numeric|between:-180,180',
         ];
@@ -67,6 +67,7 @@ class StoreLocalRegistrationRequest extends FormRequest
         return [
             'cuit.required' => 'El CUIT es requerido.',
             'cuit.regex' => 'El CUIT tiene que tener 11 dígitos (por ejemplo, 30-71234567-8).',
+            'localidad.in' => 'Elegí un barrio de CABA: por ahora BodyFix funciona solo en la Ciudad.',
             'email.required' => 'El correo electrónico es requerido.',
             'email.email' => 'Ingresá un email válido.',
         ];

@@ -17,13 +17,18 @@ class LocalConfiguracion extends Page implements HasForms
     use InteractsWithForms;
     use RequiresActiveSubscription;
 
-    protected static ?string $navigationIcon  = 'heroicon-o-building-storefront';
-    protected static ?string $navigationLabel = 'Mi Local';
-    protected static ?string $title           = 'Configuración del Local';
-    protected static ?int    $navigationSort  = 2;
-    protected static string  $view            = 'filament.app.pages.local-configuracion';
+    protected static ?string $navigationIcon = 'heroicon-o-building-storefront';
 
-    public ?array $data         = [];
+    protected static ?string $navigationLabel = 'Mi Local';
+
+    protected static ?string $title = 'Configuración del Local';
+
+    protected static ?int $navigationSort = 2;
+
+    protected static string $view = 'filament.app.pages.local-configuracion';
+
+    public ?array $data = [];
+
     public ?array $passwordData = [];
 
     public static function canAccess(): bool
@@ -146,10 +151,10 @@ class LocalConfiguracion extends Page implements HasForms
                         Forms\Components\Select::make('slot_duration_minutes')
                             ->label('Duración de cada turno')
                             ->options([
-                                30  => '30 minutos',
-                                45  => '45 minutos',
-                                60  => '60 minutos (1 hora)',
-                                90  => '90 minutos (1h 30min)',
+                                30 => '30 minutos',
+                                45 => '45 minutos',
+                                60 => '60 minutos (1 hora)',
+                                90 => '90 minutos (1h 30min)',
                                 120 => '120 minutos (2 horas)',
                             ])
                             ->default(60)
@@ -165,6 +170,7 @@ class LocalConfiguracion extends Page implements HasForms
 
         if (! $local) {
             Notification::make()->danger()->title('No se encontró el local asociado')->send();
+
             return;
         }
 
@@ -216,6 +222,7 @@ class LocalConfiguracion extends Page implements HasForms
                 ->danger()
                 ->title('La contraseña actual es incorrecta')
                 ->send();
+
             return;
         }
 
@@ -228,20 +235,6 @@ class LocalConfiguracion extends Page implements HasForms
 
     private function localidades(): array
     {
-        return array_combine(
-            $items = [
-                'Agronomía','Almagro','Balvanera','Barracas','Belgrano','Boedo',
-                'Caballito','Chacarita','Coghlan','Colegiales','Constitución',
-                'Flores','Floresta','La Boca','La Paternal','Liniers','Mataderos',
-                'Monte Castro','Montserrat','Nueva Pompeya','Núñez','Palermo',
-                'Parque Avellaneda','Parque Chacabuco','Parque Chas','Parque Patricios',
-                'Puerto Madero','Recoleta','Retiro','Saavedra','San Cristóbal',
-                'San Nicolás','San Telmo','Versalles','Villa Crespo','Villa del Parque',
-                'Villa Devoto','Villa General Mitre','Villa Lugano','Villa Luro',
-                'Villa Ortúzar','Villa Pueyrredón','Villa Real','Villa Riachuelo',
-                'Villa Santa Rita','Villa Soldati','Villa Urquiza','Villa Vélez Sarsfield',
-            ],
-            $items
-        );
+        return \App\Support\BarriosCaba::options();
     }
 }
