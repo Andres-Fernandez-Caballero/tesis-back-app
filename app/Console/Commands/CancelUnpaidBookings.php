@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\BookingCancelledBy;
 use App\Models\Therapists\Booking;
 use App\Models\Therapists\States\Booking\BookingCancelled;
 use App\Models\Therapists\States\Booking\BookingPendingPayment;
@@ -40,19 +41,39 @@ class CancelUnpaidBookings extends Command
         $cancelled = 0;
         $failed    = 0;
 
-        $query->chunkById(50, function ($bookings) use (&$cancelled, &$failed) {
+        $query->chunkById(50, function ($bookings) use ($cutoff, &$cancelled, &$failed) {
             foreach ($bookings as $booking) {
                 try {
-                    DB::transaction(function () use ($booking) {
-                        $booking->state->transitionTo(BookingCancelled::class);
+                    // Carrera con el webhook de MP: se bloquea el turno y se re-lee
+                    // dentro de la transacción. Si ya se confirmó (o ya tiene un pago
+                    // aprobado), no se cancela.
+                    $wasCancelled = DB::transaction(function () use ($booking, $cutoff) {
+                        $locked = Booking::query()->whereKey($booking->getKey())->lockForUpdate()->first();
 
-                        if ($booking->user) {
-                            $booking->user->notify(new UserNotification(
-                                title: 'Reserva cancelada',
-                                body:  'Tu reserva fue cancelada porque el pago no se completó dentro del tiempo límite.',
-                            ));
+                        if (! $locked
+                            || $locked->getRawOriginal('state') !== BookingPendingPayment::$name
+                            || $locked->created_at > $cutoff
+                            || ($locked->transaction?->hasApprovedPayment() ?? false)) {
+                            return false;
                         }
+
+                        $locked->forceFill([
+                            'cancelled_by' => BookingCancelledBy::SYSTEM,
+                            'cancellation_reason' => Booking::CANCELLATION_REASON_PAYMENT_TIMEOUT,
+                        ]);
+                        $locked->state->transitionTo(BookingCancelled::class);
+
+                        return true;
                     });
+
+                    if (! $wasCancelled) {
+                        continue;
+                    }
+
+                    $booking->user?->notify(new UserNotification(
+                        title: 'Reserva cancelada',
+                        body:  'Tu reserva fue cancelada porque el pago no se completó dentro del tiempo límite.',
+                    ));
                     $cancelled++;
                 } catch (\Throwable $e) {
                     $this->warn("  ✗ Booking #{$booking->id}: {$e->getMessage()}");

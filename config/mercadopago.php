@@ -56,4 +56,10 @@ return [
     */
     'webhook_secret' => env('MP_WEBHOOK_SECRET'),
 
+    /*
+    | Antigüedad máxima (en segundos) del ts de la firma x-signature. Evita que
+    | se reuse una notificación firmada vieja. Por defecto 10 minutos.
+    */
+    'webhook_max_age_seconds' => (int) env('MP_WEBHOOK_MAX_AGE_SECONDS', 600),
+
 ];

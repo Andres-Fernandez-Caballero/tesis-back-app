@@ -15,10 +15,13 @@ use App\Services\BookingService;
 use App\Services\Bookings\BookingCancellationService;
 use App\Services\Bookings\BookingNotCancellableException;
 use App\Services\MercadoPagoService;
+use App\Services\Payments\MercadoPagoWebhookHandler;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class BookingController extends Controller
 {
@@ -58,20 +61,42 @@ class BookingController extends Controller
     /**
      * GET /api/v1/bookings/{booking}/payment-status
      *
-     * Polling endpoint: el frontend lo llama periódicamente después de que el
-     * usuario vuelve del checkout externo de Mercado Pago.
-     * Si la reserva sigue en pending_payment, consulta la API de MP directamente.
-     * Esto permite que funcione incluso sin webhook configurado (desarrollo local).
+     * Polling endpoint: la app lo llama cada pocos segundos al volver del
+     * checkout de Mercado Pago (CU003).
+     *
+     * Plan B del webhook: si la reserva sigue en pending_payment se buscan en
+     * MP los pagos aprobados de la reserva (external_reference 'booking:{id}')
+     * y se procesan con el mismo handler del webhook (mismas validaciones de
+     * referencia, monto y moneda, e idempotente). Así el turno se confirma
+     * aunque la notificación de MP no llegue. Para no consultar a MP en cada
+     * poll, se consulta como máximo una vez cada PAYMENT_SYNC_INTERVAL segundos
+     * por reserva.
      */
-    public function paymentStatus(Request $request, Booking $booking): JsonResponse
+    public const PAYMENT_SYNC_INTERVAL = 15;
+
+    public function paymentStatus(Request $request, Booking $booking, MercadoPagoWebhookHandler $handler): JsonResponse
     {
         abort_unless($booking->user_id === $request->user()->id, 403, 'Esta reserva no te pertenece.');
 
-        $stateName = $booking->getRawOriginal('state');
+        if ($booking->getRawOriginal('state') === BookingPendingPayment::$name
+            && Cache::add("mp-payment-sync:booking:{$booking->id}", true, self::PAYMENT_SYNC_INTERVAL)) {
+            try {
+                $results = $handler->syncBookingPayments($booking);
 
+                if ($results !== []) {
+                    Log::info("payment-status: pagos de MP de la reserva #{$booking->id} sincronizados por polling.", ['results' => $results]);
+                }
+            } catch (\Throwable $e) {
+                Log::warning("payment-status: no se pudo consultar a MP los pagos de la reserva #{$booking->id}.", [
+                    'error' => $e->getMessage(),
+                ]);
+            }
+
+            $booking->refresh();
+        }
 
         return response()->json([
-            'state'          => $stateName,
+            'state'          => $booking->getRawOriginal('state'),
             'payment_status' => $booking->transaction?->hasApprovedPayment() ? 'approved' : 'pending',
         ]);
     }
@@ -81,6 +106,12 @@ class BookingController extends Controller
      *
      * Cancela una reserva en estado pending_payment.
      * Se llama cuando el usuario cierra el checkout de Mercado Pago sin completar el pago.
+     *
+     * La app la llama sola al cerrarse el navegador (sin que el cliente confirme
+     * nada), así que no es una cancelación explícita: se registra como del
+     * sistema por pago no completado. Si igual llega un pago aprobado (p. ej.
+     * pagó y cerró antes de volver a la app), el turno se reactiva si el
+     * horario sigue libre (ver Booking::isReactivableByLatePayment).
      */
     public function cancelPending(Request $request, Booking $booking): JsonResponse
     {
@@ -88,11 +119,25 @@ class BookingController extends Controller
             return response()->json(['message' => 'No autorizado.'], 403);
         }
 
-        if ($booking->getRawOriginal('state') !== BookingPendingPayment::$name) {
+        $cancelled = DB::transaction(function () use ($booking) {
+            $locked = Booking::query()->whereKey($booking->getKey())->lockForUpdate()->firstOrFail();
+
+            if ($locked->getRawOriginal('state') !== BookingPendingPayment::$name) {
+                return false;
+            }
+
+            $locked->forceFill([
+                'cancelled_by' => BookingCancelledBy::SYSTEM,
+                'cancellation_reason' => Booking::CANCELLATION_REASON_CHECKOUT_CLOSED,
+            ]);
+            $locked->state->transitionTo(BookingCancelled::class);
+
+            return true;
+        });
+
+        if (! $cancelled) {
             return response()->json(['message' => 'La reserva no está pendiente de pago.'], 422);
         }
-
-        $booking->state->transitionTo(BookingCancelled::class);
 
         return response()->json(['message' => 'Reserva cancelada.']);
     }
@@ -204,24 +249,44 @@ class BookingController extends Controller
             ], 422);
         }
 
-        $tieneConflicto = Booking::where('id', '!=', $booking->id)
-            ->where('therapist_id', $booking->therapist_id)
-            ->whereDate('date', $data['date'])
-            ->where('start_time', '<', $endTime)
-            ->where('end_time', '>', $data['start_time'])
-            ->whereState('state', [BookingPendingPayment::class, BookingPending::class, BookingConfirmed::class])
-            ->exists();
+        // CU008/R4: el chequeo de conflicto va dentro de la transacción con la
+        // agenda del masajista bloqueada, para que dos requests no tomen el
+        // mismo horario a la vez. También se re-lee el turno bloqueado (evita
+        // dos reprogramaciones simultáneas del mismo turno).
+        $error = DB::transaction(function () use ($booking, $data, $endTime) {
+            $locked = Booking::query()->whereKey($booking->getKey())->lockForUpdate()->firstOrFail();
 
-        if ($tieneConflicto) {
-            return response()->json(['message' => 'El horario seleccionado no está disponible.'], 422);
+            if ($locked->rescheduleBlockedReason() !== null) {
+                return 'Este turno ya no se puede reprogramar.';
+            }
+
+            Booking::lockTherapistSchedule($locked->therapist_id);
+
+            $tieneConflicto = Booking::where('id', '!=', $locked->id)
+                ->where('therapist_id', $locked->therapist_id)
+                ->whereDate('date', $data['date'])
+                ->where('start_time', '<', $endTime)
+                ->where('end_time', '>', $data['start_time'])
+                ->whereState('state', [BookingPendingPayment::class, BookingPending::class, BookingConfirmed::class])
+                ->exists();
+
+            if ($tieneConflicto) {
+                return 'El horario seleccionado no está disponible.';
+            }
+
+            $locked->update([
+                'date'             => $data['date'],
+                'start_time'       => $data['start_time'],
+                'end_time'         => $endTime,
+                'reschedule_count' => $locked->reschedule_count + 1,
+            ]);
+
+            return null;
+        });
+
+        if ($error !== null) {
+            return response()->json(['message' => $error], 422);
         }
-
-        $booking->update([
-            'date'             => $data['date'],
-            'start_time'       => $data['start_time'],
-            'end_time'         => $endTime,
-            'reschedule_count' => $booking->reschedule_count + 1,
-        ]);
 
         return response()->json([
             'message' => 'Turno reprogramado correctamente.',

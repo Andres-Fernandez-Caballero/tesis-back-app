@@ -123,20 +123,25 @@ class LocalController extends Controller
             ], 422);
         }
 
-        $tieneConflicto = Booking::where('therapist_id', $data['masajista_id'])
-            ->whereDate('date', $data['date'])
-            ->where('start_time', '<', $endTime)
-            ->where('end_time', '>', $data['start_time'])
-            ->whereState('state', [BookingPendingPayment::class, BookingPending::class, BookingConfirmed::class])
-            ->exists();
-
-        if ($tieneConflicto) {
-            return response()->json([
-                'message' => 'El turno seleccionado ya no está disponible.',
-            ], 422);
-        }
-
         return DB::transaction(function () use ($data, $local, $request, $endTime, $price, $especialidad) {
+            // CU008: el chequeo de conflicto va dentro de la transacción con la
+            // agenda del masajista bloqueada (lockForUpdate), para que dos
+            // clientes no reserven el mismo horario a la vez.
+            Booking::lockTherapistSchedule((int) $data['masajista_id']);
+
+            $tieneConflicto = Booking::where('therapist_id', $data['masajista_id'])
+                ->whereDate('date', $data['date'])
+                ->where('start_time', '<', $endTime)
+                ->where('end_time', '>', $data['start_time'])
+                ->whereState('state', [BookingPendingPayment::class, BookingPending::class, BookingConfirmed::class])
+                ->exists();
+
+            if ($tieneConflicto) {
+                return response()->json([
+                    'message' => 'El turno seleccionado ya no está disponible.',
+                ], 422);
+            }
+
             $booking = Booking::create([
                 'therapist_id'    => $data['masajista_id'],
                 'local_id'        => $local->id,

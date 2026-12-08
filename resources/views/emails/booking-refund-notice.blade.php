@@ -24,7 +24,11 @@
             <h1>Reembolso manual pendiente</h1>
         </div>
         <div class="body">
-            <p>Se canceló un turno pago y el <strong>reembolso automático por Mercado Pago no se pudo completar</strong>. Hay que hacerlo a mano (desde la actividad de Mercado Pago o por transferencia).</p>
+            @if ($duplicatePayment ?? false)
+                <p>Llegó un <strong>pago duplicado</strong> para un turno que ya estaba pago y el <strong>reembolso automático por Mercado Pago no se pudo completar</strong>. Hay que devolver ese pago extra a mano (desde la actividad de Mercado Pago o por transferencia).</p>
+            @else
+                <p>Se canceló un turno pago y el <strong>reembolso automático por Mercado Pago no se pudo completar</strong>. Hay que hacerlo a mano (desde la actividad de Mercado Pago o por transferencia).</p>
+            @endif
 
             <div class="details">
                 <div class="row"><span class="label">Turno</span><span class="value">#{{ $booking->id }}</span></div>

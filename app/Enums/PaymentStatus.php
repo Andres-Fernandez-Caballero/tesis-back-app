@@ -13,6 +13,10 @@ enum PaymentStatus: string implements HasLabel
     case REFUNDED = 'refunded';
     // Reembolso parcial (R3: el cliente cancela con menos de 24 hs y se le devuelve el 50%).
     case PARTIALLY_REFUNDED = 'partially_refunded';
+    // Reembolso pedido a Mercado Pago y todavía sin respuesta (evita reembolsar dos
+    // veces el mismo pago si llegan dos cancelaciones a la vez). También queda así
+    // un pago duplicado cuyo reembolso automático falló (lo hace el admin a mano).
+    case REFUND_PENDING = 'refund_pending';
 
     public function getLabel(): ?string
     {

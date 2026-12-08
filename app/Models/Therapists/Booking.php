@@ -2,14 +2,17 @@
 
 namespace App\Models\Therapists;
 
+use App\Enums\BookingCancelledBy;
 use App\Enums\BookingReviewStatus;
 use App\Models\Especialidad;
 use App\Models\Local;
 use App\Models\Payments\Transaction;
 use App\Models\Review;
 use App\Models\Setting;
+use App\Models\Therapists\States\Booking\BookingCancelled;
 use App\Models\Therapists\States\Booking\BookingCompleted;
 use App\Models\Therapists\States\Booking\BookingConfirmed;
+use App\Models\Therapists\States\Booking\BookingExpired;
 use App\Models\Therapists\States\Booking\BookingPending;
 use App\Models\Therapists\States\Booking\BookingPendingPayment;
 use App\Models\Therapists\States\Booking\BookingState;
@@ -160,6 +163,40 @@ class Booking extends Model
             ->where('end_time', '>', $this->start_time)
             ->whereState('state', [BookingPendingPayment::class, BookingPending::class, BookingConfirmed::class])
             ->exists();
+    }
+
+    /**
+     * Bloquea (SELECT ... FOR UPDATE) la agenda de un masajista hasta el fin de
+     * la transacción actual: serializa reservar, reprogramar y reactivar turnos
+     * del mismo masajista para que dos requests no tomen el mismo horario
+     * (CU008, R4). Llamarlo dentro de DB::transaction() y antes del chequeo de
+     * conflicto (hasScheduleConflict o equivalente).
+     */
+    public static function lockTherapistSchedule(int $therapistId): void
+    {
+        Therapist::query()->whereKey($therapistId)->lockForUpdate()->first();
+    }
+
+    /** Motivos que guarda el sistema al cancelar un turno impago (CU003). */
+    public const CANCELLATION_REASON_PAYMENT_TIMEOUT = 'El pago no se completó dentro del tiempo límite.';
+
+    public const CANCELLATION_REASON_CHECKOUT_CLOSED = 'El pago no se completó: se cerró el checkout de Mercado Pago.';
+
+    /**
+     * ¿Un pago aprobado tarde puede reactivar este turno? Solo si expiró o si
+     * lo canceló el sistema por falta de pago (timeout o checkout cerrado; o
+     * sin registro de quién canceló, en datos viejos). Si lo canceló a
+     * propósito el cliente, el local o el masajista, no se reactiva y el pago
+     * se reembolsa (CU007, M1).
+     */
+    public function isReactivableByLatePayment(): bool
+    {
+        if ($this->state instanceof BookingExpired) {
+            return true;
+        }
+
+        return $this->state instanceof BookingCancelled
+            && ($this->cancelled_by === null || $this->cancelled_by === BookingCancelledBy::SYSTEM);
     }
 
     public function originalAppointmentDateTime(): Carbon

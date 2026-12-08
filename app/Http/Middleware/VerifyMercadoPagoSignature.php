@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\Payments\MercadoPagoNotification;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -16,9 +17,19 @@ use Symfony\Component\HttpFoundation\Response;
  * algún dato no viene en la notificación, se omite esa parte del manifest
  * (así lo indica la documentación "Validar origen de una notificación").
  *
- * Con MP_WEBHOOK_SECRET configurado se rechaza (401) toda notificación sin
- * firma válida. Sin secret solo se loguea un warning para no romper el
- * desarrollo. En ambos casos el pago se re-consulta en la API de MP.
+ * Con MP_WEBHOOK_SECRET configurado:
+ *  - Webhooks (type=payment / data.id): se exige firma válida y un ts reciente
+ *    (por defecto 10 minutos, MP_WEBHOOK_MAX_AGE_SECONDS) para que no se pueda
+ *    reusar una notificación vieja. El id firmado es el mismo que procesa el
+ *    handler (ver MercadoPagoNotification::dataId).
+ *  - IPN (?topic=merchant_order|payment&id=...): MP no las firma, así que se
+ *    dejan pasar sin firma. Es seguro porque del IPN solo se usa el id: el
+ *    handler re-consulta el pago/la orden en la API de MP con nuestro access
+ *    token y valida referencia ('booking:{id}'), preference, monto y moneda, y
+ *    cada pago se aplica una sola vez. Un IPN falso solo puede pedirnos que
+ *    revisemos un pago real.
+ *
+ * Sin secret solo se loguea un warning para no romper el desarrollo.
  */
 class VerifyMercadoPagoSignature
 {
@@ -32,8 +43,18 @@ class VerifyMercadoPagoSignature
             return $next($request);
         }
 
+        if (MercadoPagoNotification::isIpn($request)) {
+            Log::info('MercadoPago webhook: notificación IPN sin firma aceptada (se re-consulta en la API de MP).', [
+                'path' => $request->path(),
+                'topic' => $request->query('topic'),
+                'id' => $request->query('id'),
+            ]);
+
+            return $next($request);
+        }
+
         if (! self::hasValidSignature($request, $secret)) {
-            Log::warning('MercadoPago webhook: firma x-signature ausente o inválida, notificación rechazada.', [
+            Log::warning('MercadoPago webhook: firma x-signature ausente, inválida o vencida; notificación rechazada.', [
                 'path' => $request->path(),
                 'x_request_id' => $request->header('x-request-id'),
                 'query' => $request->query(),
@@ -64,13 +85,13 @@ class VerifyMercadoPagoSignature
         $ts = $parts['ts'] ?? null;
         $v1 = $parts['v1'] ?? null;
 
-        if (! $ts || ! $v1) {
+        if (! $ts || ! $v1 || ! self::isFresh($ts)) {
             return false;
         }
 
         $manifest = '';
 
-        $dataId = self::dataId($request);
+        $dataId = MercadoPagoNotification::dataId($request);
         if ($dataId !== null) {
             // Si el id es alfanumérico, MP lo firma en minúsculas.
             $manifest .= 'id:'.strtolower($dataId).';';
@@ -86,12 +107,25 @@ class VerifyMercadoPagoSignature
         return hash_equals(hash_hmac('sha256', $manifest, $secret), strtolower($v1));
     }
 
-    /** data.id del query string (es el que firma MP); si no viene, el del body. */
-    private static function dataId(Request $request): ?string
+    /**
+     * ¿El ts de la firma es reciente? MP lo manda en segundos o en milisegundos
+     * según la integración; se aceptan los dos. Se tolera hasta 1 minuto de
+     * desfase hacia el futuro por diferencias de reloj.
+     */
+    private static function isFresh(string $ts): bool
     {
-        // PHP convierte "data.id" del query string en "data_id".
-        $id = $request->query('data_id') ?? $request->query('data.id') ?? $request->input('data.id');
+        if (! ctype_digit($ts)) {
+            return false;
+        }
 
-        return is_scalar($id) && (string) $id !== '' ? (string) $id : null;
+        $seconds = (int) $ts;
+        if ($seconds > 100_000_000_000) {
+            $seconds = intdiv($seconds, 1000);
+        }
+
+        $maxAge = (int) config('mercadopago.webhook_max_age_seconds', 600);
+        $age = now()->timestamp - $seconds;
+
+        return $age <= $maxAge && $age >= -60;
     }
 }

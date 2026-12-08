@@ -19,6 +19,8 @@ class BookingRefundNoticeMail extends Mailable
         public readonly float $refundAmount,
         // Motivo por el que falló el reembolso automático por Mercado Pago.
         public readonly ?string $refundError = null,
+        // Reembolso de un pago duplicado (la reserva ya estaba paga), no de una cancelación.
+        public readonly bool $duplicatePayment = false,
     ) {}
 
     public function envelope(): Envelope

@@ -38,11 +38,22 @@ use Illuminate\Support\Facades\Mail;
  *
  * El turno se cancela siempre, aunque el reembolso falle: en ese caso queda el
  * intento registrado en payment_refunds y se avisa a los admins para hacerlo a mano.
+ *
+ * Pago duplicado (CU009): si llega un segundo pago aprobado para una reserva ya
+ * paga, refundDuplicatePayment() devuelve el 100% de ese pago extra.
  */
 class BookingCancellationService
 {
     /**
-     * @throws BookingNotCancellableException si el turno ya empezó y no cancela el sistema.
+     * Concurrencia (doble tap, o cliente y local a la vez): el turno y el pago
+     * se bloquean (lockForUpdate) dentro de una transacción, se re-lee el
+     * estado y el pago se marca como "reembolso en curso" (REFUND_PENDING, con
+     * un PaymentRefund pendiente) ANTES de llamar a Mercado Pago. Así un
+     * segundo request ve el turno cancelado (o el pago sin APPROVED) y no pide
+     * otro reembolso.
+     *
+     * @throws BookingNotCancellableException si el turno ya empezó o ya lo
+     *                                        canceló otro request (salvo que cancele el sistema).
      */
     public function cancel(Booking $booking, BookingCancelledBy $by, ?string $reason = null): BookingCancellationResult
     {
@@ -52,30 +63,48 @@ class BookingCancellationService
 
         $reason = filled($reason) ? trim($reason) : null;
 
+        [$wasScheduled, $payment, $refund] = DB::transaction(function () use ($booking, $by, $reason) {
+            $locked = Booking::query()->whereKey($booking->getKey())->lockForUpdate()->firstOrFail();
+
+            if ($by !== BookingCancelledBy::SYSTEM && $locked->state instanceof BookingCancelled) {
+                throw BookingNotCancellableException::alreadyCancelled();
+            }
+
+            // Solo se avisa al local / masajista de turnos que realmente tenían agendados.
+            $wasScheduled = $locked->state instanceof BookingConfirmed || $locked->state instanceof BookingPending;
+
+            $payment = $locked->transaction
+                ? Payment::query()
+                    ->where('transaction_id', $locked->transaction->id)
+                    ->where('payment_status', PaymentStatus::APPROVED)
+                    ->latest('id')
+                    ->lockForUpdate()
+                    ->first()
+                : null;
+
+            // Primero se cancela: la cancelación no se pierde aunque MP falle después.
+            if (! ($locked->state instanceof BookingCancelled || $locked->state instanceof BookingExpired)) {
+                $locked->forceFill([
+                    'cancelled_by' => $by,
+                    'cancellation_reason' => $reason,
+                ]);
+                $locked->state->transitionTo(BookingCancelled::class);
+            }
+
+            $refund = null;
+            if ($payment) {
+                $percentage = $this->refundPercentage($locked, $by);
+                $refund = $this->startRefund($payment, $percentage, round((float) $payment->amount * $percentage / 100, 2), $by);
+            }
+
+            return [$wasScheduled, $payment, $refund];
+        });
+
+        $booking->refresh();
         $booking->loadMissing(['user', 'local.user', 'therapist.user', 'especialidad', 'transaction']);
 
-        // Solo se avisa al local / masajista de turnos que realmente tenían agendados.
-        $wasScheduled = $booking->state instanceof BookingConfirmed || $booking->state instanceof BookingPending;
-
-        $payment = $booking->transaction?->payments()
-            ->where('payment_status', PaymentStatus::APPROVED)
-            ->latest('id')
-            ->first();
-
-        $percentage = $payment ? $this->refundPercentage($booking, $by) : null;
-        $amount = $payment ? round((float) $payment->amount * $percentage / 100, 2) : null;
-
-        // Primero se cancela: la cancelación no se pierde aunque MP falle después.
-        if (! ($booking->state instanceof BookingCancelled || $booking->state instanceof BookingExpired)) {
-            $booking->forceFill([
-                'cancelled_by' => $by,
-                'cancellation_reason' => $reason,
-            ]);
-            $booking->state->transitionTo(BookingCancelled::class);
-        }
-
         $result = $payment
-            ? $this->refund($booking, $payment, $percentage, $amount, $by)
+            ? $this->finishRefund($booking, $payment, $refund, $by)
             : BookingCancellationResult::withoutPayment();
 
         $this->notifyParties($booking, $by, $result, $wasScheduled, $reason);
@@ -83,21 +112,96 @@ class BookingCancellationService
         return $result;
     }
 
+    /**
+     * Pago aprobado extra para una reserva que ya estaba paga (mismo checkout
+     * pagado dos veces u otra preference): se devuelve el 100% de ese pago y se
+     * avisa al cliente. Si MP lo rechaza, el pago queda REFUND_PENDING y se
+     * avisa a los admins para hacerlo a mano.
+     *
+     * $payment y $refund vienen de startRefund(), llamado dentro de la
+     * transacción que registró el pago extra.
+     */
+    public function refundDuplicatePayment(Booking $booking, Payment $payment, PaymentRefund $refund): BookingCancellationResult
+    {
+        $booking->loadMissing(['user', 'transaction']);
+
+        $outcome = $this->requestRefund($payment, $refund->percentage, (float) $refund->amount);
+
+        DB::transaction(function () use ($payment, $refund, $outcome) {
+            $refund->update([
+                'status' => $outcome->successful ? PaymentRefund::STATUS_SUCCEEDED : PaymentRefund::STATUS_FAILED,
+                'mp_refund_id' => $outcome->refundId,
+                'error' => $outcome->error,
+            ]);
+
+            // Si falla, queda REFUND_PENDING: se debe un reembolso y no cuenta como pago de la reserva.
+            if ($outcome->successful) {
+                $payment->update(['payment_status' => PaymentStatus::REFUNDED]);
+            }
+        });
+
+        $amount = (float) $refund->amount;
+        $when = "del {$booking->displayDate()} a las {$booking->displayStartTime()}";
+
+        if ($outcome->successful) {
+            Log::info("Pago duplicado reembolsado para el turno #{$booking->id}", [
+                'payment_id' => $payment->id,
+                'mp_payment_id' => $payment->external_id,
+                'amount' => $amount,
+            ]);
+            $result = new BookingCancellationResult(BookingCancellationResult::REFUND_REFUNDED, 100, $amount);
+        } else {
+            Log::error("No se pudo reembolsar el pago duplicado del turno #{$booking->id}: queda para el admin", [
+                'payment_id' => $payment->id,
+                'mp_payment_id' => $payment->external_id,
+                'error' => $outcome->error,
+            ]);
+            $this->notifyAdmins($booking, 100, $amount, $outcome->error, duplicatePayment: true);
+            $result = new BookingCancellationResult(BookingCancellationResult::REFUND_FAILED, 100, $amount);
+        }
+
+        $this->notifyMany([$booking->user], new UserNotification(
+            title: 'Pago duplicado reembolsado',
+            body: "Recibimos un pago de más para tu turno {$when} (ya estaba pago). "
+                .($outcome->successful
+                    ? "Te devolvimos el 100% ({$result->formattedAmount()}) por Mercado Pago; puede demorar unos días hábiles en verse reflejado."
+                    : "Te corresponde el reembolso del 100% ({$result->formattedAmount()}): lo vamos a procesar a la brevedad."),
+        ));
+
+        return $result;
+    }
+
+    /**
+     * Marca el pago como "reembolso en curso" y registra el intento pendiente.
+     * Llamarlo dentro de una transacción con el pago bloqueado (lockForUpdate).
+     */
+    public function startRefund(Payment $payment, int $percentage, float $amount, BookingCancelledBy $by): PaymentRefund
+    {
+        $payment->update(['payment_status' => PaymentStatus::REFUND_PENDING]);
+
+        return $payment->refunds()->create([
+            'percentage' => $percentage,
+            'amount' => $amount,
+            'status' => PaymentRefund::STATUS_PENDING,
+            'cancelled_by' => $by,
+        ]);
+    }
+
     private function refundPercentage(Booking $booking, BookingCancelledBy $by): int
     {
         return $by === BookingCancelledBy::CLIENT ? $booking->cancellationRefundPercentage() : 100;
     }
 
-    private function refund(Booking $booking, Payment $payment, int $percentage, float $amount, BookingCancelledBy $by): BookingCancellationResult
+    private function finishRefund(Booking $booking, Payment $payment, PaymentRefund $refund, BookingCancelledBy $by): BookingCancellationResult
     {
+        $percentage = $refund->percentage;
+        $amount = (float) $refund->amount;
+
         $outcome = $this->requestRefund($payment, $percentage, $amount);
 
-        DB::transaction(function () use ($booking, $payment, $percentage, $amount, $by, $outcome) {
-            $payment->refunds()->create([
-                'percentage' => $percentage,
-                'amount' => $amount,
+        DB::transaction(function () use ($booking, $payment, $refund, $percentage, $outcome) {
+            $refund->update([
                 'status' => $outcome->successful ? PaymentRefund::STATUS_SUCCEEDED : PaymentRefund::STATUS_FAILED,
-                'cancelled_by' => $by,
                 'mp_refund_id' => $outcome->refundId,
                 'error' => $outcome->error,
             ]);
@@ -111,6 +215,9 @@ class BookingCancellationService
                 $booking->transaction?->update([
                     'status' => $full ? TransactionStatus::REFUNDED : TransactionStatus::PARTIALLY_REFUNDED,
                 ]);
+            } else {
+                // Sigue aprobado: el reembolso lo hace el admin a mano (queda el intento fallido).
+                $payment->update(['payment_status' => PaymentStatus::APPROVED]);
             }
         });
 
@@ -156,11 +263,11 @@ class BookingCancellationService
         );
     }
 
-    private function notifyAdmins(Booking $booking, int $percentage, float $amount, ?string $error): void
+    private function notifyAdmins(Booking $booking, int $percentage, float $amount, ?string $error, bool $duplicatePayment = false): void
     {
         foreach (User::role(Role::ADMIN)->get() as $admin) {
             try {
-                Mail::to($admin->email)->send(new BookingRefundNoticeMail($booking, $percentage, $amount, $error));
+                Mail::to($admin->email)->send(new BookingRefundNoticeMail($booking, $percentage, $amount, $error, $duplicatePayment));
             } catch (\Throwable $e) {
                 Log::warning('No se pudo enviar el aviso de reembolso al admin', [
                     'booking_id' => $booking->id,
@@ -212,9 +319,13 @@ class BookingCancellationService
                 break;
 
             case BookingCancelledBy::SYSTEM:
+                // Si la canceló a propósito el cliente, el local o el masajista, no se
+                // menciona el horario: no se reactiva aunque esté libre.
+                $porFaltaDePago = $booking->cancelled_by === null || $booking->cancelled_by === BookingCancelledBy::SYSTEM;
                 $this->notifyMany([$booking->user], new UserNotification(
                     title: 'Pago reembolsado',
-                    body: "Tu pago del turno {$when} se acreditó cuando la reserva ya estaba cancelada y el horario ya no estaba disponible. "
+                    body: "Tu pago del turno {$when} se acreditó cuando la reserva ya estaba cancelada"
+                        .($porFaltaDePago ? ' y el horario ya no estaba disponible. ' : '. ')
                         .($result->failed()
                             ? 'Te corresponde el reembolso del 100%: lo vamos a procesar a la brevedad.'
                             : 'Te reembolsamos el 100% por Mercado Pago; puede demorar unos días hábiles en verse reflejado.'),

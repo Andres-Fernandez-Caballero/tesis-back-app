@@ -26,6 +26,7 @@ use MercadoPago\Client\Payment\PaymentRefundClient;
 use MercadoPago\Client\Preference\PreferenceClient;
 use MercadoPago\Exceptions\MPApiException;
 use MercadoPago\MercadoPagoConfig;
+use MercadoPago\Net\MPSearchRequest;
 
 class MercadoPagoService
 {
@@ -37,6 +38,10 @@ class MercadoPagoService
     public const PAYMENT_DUPLICATE = 'duplicate';
 
     public const PAYMENT_SLOT_TAKEN = 'slot_taken';
+
+    public const PAYMENT_CANCELLED_REFUNDED = 'cancelled_refunded';
+
+    public const PAYMENT_EXTRA_REFUNDED = 'extra_refunded';
 
     public function __construct()
     {
@@ -164,78 +169,183 @@ class MercadoPagoService
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // Ids de los pagos APROBADOS de una reserva, buscados en MP por su
+    // external_reference ('booking:{id}'). Lo usa el polling de la app como
+    // plan B del webhook. Puede lanzar excepción si MP no responde.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /** @return array<int, string> */
+    public function searchApprovedBookingPaymentIds(int $bookingId): array
+    {
+        MercadoPagoConfig::setAccessToken((string) config('mercadopago.access_token'));
+
+        $result = $this->paymentClient()->search(new MPSearchRequest(20, 0, [
+            'external_reference' => MercadoPagoReference::forBooking($bookingId),
+            'status' => 'approved',
+            'sort' => 'date_created',
+            'criteria' => 'desc',
+        ]));
+
+        return collect($result->results ?? [])
+            ->filter(fn ($p) => data_get($p, 'status') === 'approved' && data_get($p, 'id') !== null)
+            ->map(fn ($p) => (string) data_get($p, 'id'))
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Aplica un pago APROBADO de MP a una reserva (CU003). El webhook ya validó
     // que el pago corresponde a esta reserva y que el monto alcanza.
     //
     // Idempotente (M1): cada pago de MP se aplica una sola vez. Devuelve:
-    //   PAYMENT_CONFIRMED   turno confirmado; se avisa al cliente, local y masajista
-    //   PAYMENT_REACTIVATED turno cancelado/expirado reactivado por pago tardío
-    //   PAYMENT_SLOT_TAKEN  pago tardío con el horario ocupado o ya pasado: no se
-    //                       reactiva y se reembolsa el 100%
-    //   PAYMENT_DUPLICATE   ya estaba procesado: no se hace ni se avisa nada
+    //   PAYMENT_CONFIRMED          turno confirmado; se avisa al cliente, local y masajista
+    //   PAYMENT_REACTIVATED        turno cancelado por falta de pago (o expirado)
+    //                              reactivado por un pago tardío
+    //   PAYMENT_SLOT_TAKEN         pago tardío con el horario ocupado o ya pasado: no se
+    //                              reactiva y se reembolsa el 100%
+    //   PAYMENT_CANCELLED_REFUNDED pago tardío de un turno que cancelaron a propósito
+    //                              el cliente, el local o el masajista: no se reactiva
+    //                              y se reembolsa el 100%
+    //   PAYMENT_EXTRA_REFUNDED     la reserva ya tenía otro pago aplicado: este pago
+    //                              extra se registra y se reembolsa el 100%
+    //   PAYMENT_DUPLICATE          ya estaba procesado: no se hace ni se avisa nada
+    //
+    // Concurrencia (carrera con bookings:cancel-unpaid y con cancelaciones): el
+    // turno y el pago se bloquean (lockForUpdate) y se re-lee el estado dentro
+    // de la transacción; al reactivar se bloquea también la agenda del masajista.
     // ─────────────────────────────────────────────────────────────────────────
 
     public function processPayment(Booking $booking, Payment $successPayment, ?object $mpPayment = null): string
     {
         $mpPaymentId = isset($mpPayment->id) ? (string) $mpPayment->id : null;
+        $cancellation = app(BookingCancellationService::class);
+        $extra = null;
 
-        $outcome = DB::transaction(function () use ($booking, $successPayment, $mpPayment, $mpPaymentId) {
+        $outcome = DB::transaction(function () use ($booking, $successPayment, $mpPayment, $mpPaymentId, $cancellation, &$extra) {
+            // Mismo orden de bloqueo que la cancelación y el cron: turno → pago → masajista.
+            $locked = Booking::query()->whereKey($booking->getKey())->lockForUpdate()->firstOrFail();
+
             if ($mpPaymentId !== null
-                && ! ProcessedMercadoPagoPayment::claim($mpPaymentId, ProcessedMercadoPagoPayment::CONTEXT_BOOKING, $booking->id)) {
+                && ! ProcessedMercadoPagoPayment::claim($mpPaymentId, ProcessedMercadoPagoPayment::CONTEXT_BOOKING, $locked->id)) {
                 return self::PAYMENT_DUPLICATE;
             }
 
-            $successPayment->refresh();
+            $payment = Payment::query()->whereKey($successPayment->getKey())->lockForUpdate()->firstOrFail();
 
-            if ($successPayment->payment_status === PaymentStatus::APPROVED) {
-                if ($mpPaymentId !== null && $successPayment->external_id && $successPayment->external_id !== $mpPaymentId) {
-                    Log::warning("MercadoPagoService: la reserva #{$booking->id} ya tenía otro pago aprobado (posible pago doble).", [
-                        'payment_id' => $successPayment->id,
-                        'external_id' => $successPayment->external_id,
-                        'nuevo_mp_payment_id' => $mpPaymentId,
-                    ]);
-                }
+            // Pago extra: la reserva ya tenía otro pago aplicado (aprobado o reembolsado).
+            if ($mpPaymentId !== null && $this->bookingAlreadyPaid($locked, $mpPaymentId)) {
+                $extraPayment = $this->recordExtraPayment($payment, $mpPayment, $mpPaymentId);
+                $amount = round((float) $extraPayment->amount, 2);
+                $extra = [$extraPayment, $cancellation->startRefund($extraPayment, 100, $amount, BookingCancelledBy::SYSTEM)];
 
+                Log::warning("MercadoPagoService: pago duplicado #{$mpPaymentId} para la reserva #{$locked->id}: se reembolsa el 100%.", [
+                    'payment_id' => $extraPayment->id,
+                ]);
+
+                return self::PAYMENT_EXTRA_REFUNDED;
+            }
+
+            if ($payment->payment_status === PaymentStatus::APPROVED) {
                 return self::PAYMENT_DUPLICATE;
             }
 
-            $successPayment->update([
-                'external_id' => $mpPaymentId ?? $successPayment->external_id,
+            $payment->update([
+                'external_id' => $mpPaymentId ?? $payment->external_id,
                 'paid_at' => now(),
-                'payment_data' => $mpPayment ? $this->paymentSnapshot($mpPayment) : $successPayment->payment_data,
+                'payment_data' => $mpPayment ? $this->paymentSnapshot($mpPayment) : $payment->payment_data,
             ]);
-            $booking->transaction->markPaymentAsPaid($successPayment->id);
+            $locked->transaction->markPaymentAsPaid($payment->id);
 
             // Ya estaba confirmado o completado: no hay nada más que hacer ni avisar.
-            if ($booking->state instanceof BookingConfirmed || $booking->state instanceof BookingCompleted) {
+            if ($locked->state instanceof BookingConfirmed || $locked->state instanceof BookingCompleted) {
                 return self::PAYMENT_DUPLICATE;
             }
 
-            // El turno se había cancelado/expirado (p. ej. por timeout de pago) cuando
-            // llegó la confirmación de MP: solo se reactiva si el horario sigue libre
-            // y todavía no pasó; si no, se reembolsa el 100% (M1).
-            if ($booking->state instanceof BookingCancelled || $booking->state instanceof BookingExpired) {
-                if ($booking->appointmentDateTime()->isPast() || $booking->hasScheduleConflict()) {
+            // El turno se había cancelado/expirado cuando llegó la confirmación de MP.
+            if ($locked->state instanceof BookingCancelled || $locked->state instanceof BookingExpired) {
+                // Cancelado a propósito (cliente, local o masajista): no se reactiva.
+                if (! $locked->isReactivableByLatePayment()) {
+                    return self::PAYMENT_CANCELLED_REFUNDED;
+                }
+
+                // Por falta de pago: se reactiva solo si el horario sigue libre y no pasó (M1).
+                Booking::lockTherapistSchedule($locked->therapist_id);
+
+                if ($locked->appointmentDateTime()->isPast() || $locked->hasScheduleConflict()) {
                     return self::PAYMENT_SLOT_TAKEN;
                 }
 
-                $booking->state->transitionTo(BookingConfirmed::class);
+                $locked->forceFill(['cancelled_by' => null, 'cancellation_reason' => null]);
+                $locked->state->transitionTo(BookingConfirmed::class);
 
                 return self::PAYMENT_REACTIVATED;
             }
 
-            $booking->state->transitionTo(BookingConfirmed::class);
+            $locked->state->transitionTo(BookingConfirmed::class);
 
             return self::PAYMENT_CONFIRMED;
         });
 
+        $booking->refresh();
+
         match ($outcome) {
             self::PAYMENT_CONFIRMED, self::PAYMENT_REACTIVATED => $this->notifyBookingConfirmed($booking, $outcome === self::PAYMENT_REACTIVATED),
-            self::PAYMENT_SLOT_TAKEN => app(BookingCancellationService::class)->cancel($booking, BookingCancelledBy::SYSTEM),
+            self::PAYMENT_SLOT_TAKEN, self::PAYMENT_CANCELLED_REFUNDED => $cancellation->cancel($booking, BookingCancelledBy::SYSTEM),
+            self::PAYMENT_EXTRA_REFUNDED => $cancellation->refundDuplicatePayment($booking, ...$extra),
             default => null,
         };
 
         return $outcome;
+    }
+
+    /**
+     * ¿La reserva ya tiene un pago aplicado distinto de este pago de MP?
+     * Cuenta los aprobados y también los ya reembolsados o en reembolso: un
+     * pago nuevo para una reserva cancelada y reembolsada tampoco la reactiva.
+     */
+    private function bookingAlreadyPaid(Booking $booking, string $mpPaymentId): bool
+    {
+        return Payment::query()
+            ->where('transaction_id', $booking->transaction?->id)
+            ->whereIn('payment_status', [
+                PaymentStatus::APPROVED,
+                PaymentStatus::REFUND_PENDING,
+                PaymentStatus::REFUNDED,
+                PaymentStatus::PARTIALLY_REFUNDED,
+            ])
+            ->where(fn ($q) => $q->whereNull('external_id')->orWhere('external_id', '!=', $mpPaymentId))
+            ->exists();
+    }
+
+    /**
+     * Registra el pago extra: usa la fila de su preference si todavía no tenía
+     * un pago aplicado (p. ej. una preference anterior que quedó FAILED); si
+     * no (el mismo checkout pagado dos veces), crea una fila nueva.
+     */
+    private function recordExtraPayment(Payment $payment, ?object $mpPayment, string $mpPaymentId): Payment
+    {
+        $data = [
+            'external_id' => $mpPaymentId,
+            'payment_status' => PaymentStatus::APPROVED,
+            'paid_at' => now(),
+            'payment_data' => $mpPayment ? $this->paymentSnapshot($mpPayment) : null,
+        ];
+
+        if (in_array($payment->payment_status, [PaymentStatus::PENDING, PaymentStatus::FAILED], true)) {
+            $payment->update($data);
+
+            return $payment;
+        }
+
+        return Payment::create($data + [
+            'user_id' => $payment->user_id,
+            'transaction_id' => $payment->transaction_id,
+            'currency' => $payment->currency,
+            'payment_method' => $payment->payment_method,
+            'amount' => isset($mpPayment->transaction_amount) ? round((float) $mpPayment->transaction_amount, 2) : $payment->amount,
+            'preference_id' => $payment->preference_id,
+        ]);
     }
 
     private function notifyBookingConfirmed(Booking $booking, bool $reactivated): void
@@ -335,6 +445,12 @@ class MercadoPagoService
     protected function refundClient(): object
     {
         return new PaymentRefundClient;
+    }
+
+    /** @return PaymentClient */
+    protected function paymentClient(): object
+    {
+        return new PaymentClient;
     }
 
     /** @return PreferenceClient */

@@ -7,6 +7,7 @@ use App\Enums\PaymentStatus;
 use App\Models\Payments\Payment;
 use App\Models\Payments\ProcessedMercadoPagoPayment;
 use App\Models\Subscriptions\SubscriptionPayment;
+use App\Models\Therapists\Booking;
 use App\Services\MercadoPagoService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -33,24 +34,14 @@ class MercadoPagoWebhookHandler
     ) {}
 
     /**
-     * Tipo de notificación y id del recurso. MP manda dos formatos:
-     *  - Webhook: ?data.id=123&type=payment  + body {type, data: {id}}
-     *  - IPN:     ?id=123&topic=payment|merchant_order
+     * Tipo de notificación y id del recurso (webhook o IPN). Es el mismo id
+     * que valida la firma x-signature (ver MercadoPagoNotification).
      *
      * @return array{0: ?string, 1: ?string}
      */
     public static function notificationFrom(Request $request): array
     {
-        $type = $request->input('type') ?? $request->input('topic');
-
-        $id = $request->input('data.id')
-            ?? $request->query('data_id')   // PHP convierte "data.id" del query string en "data_id"
-            ?? $request->input('id');
-
-        return [
-            is_string($type) ? $type : null,
-            is_scalar($id) && (string) $id !== '' ? (string) $id : null,
-        ];
+        return MercadoPagoNotification::parse($request);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -68,6 +59,22 @@ class MercadoPagoWebhookHandler
             'merchant_order' => $this->fromMerchantOrder($resourceId, fn (string $paymentId, string $preferenceId) => $this->processBookingPayment($paymentId, $preferenceId)),
             default => 'ignored',
         };
+    }
+
+    /**
+     * Plan B del webhook (CU003): busca en MP los pagos aprobados de la reserva
+     * (external_reference 'booking:{id}') y los procesa con las mismas
+     * validaciones e idempotencia que el webhook. Devuelve los estados.
+     *
+     * @return array<int, string>
+     */
+    public function syncBookingPayments(Booking $booking): array
+    {
+        return collect($this->mp->searchApprovedBookingPaymentIds($booking->id))
+            ->filter(fn ($id) => ctype_digit((string) $id))
+            ->map(fn ($id) => $this->processBookingPayment((string) $id, null))
+            ->values()
+            ->all();
     }
 
     private function processBookingPayment(string $mpPaymentId, ?string $knownPreferenceId): string

@@ -108,8 +108,9 @@ class WebhookMercadoPagoSeguridadTest extends TestCase
         ], $headers);
     }
 
-    private function signedHeaders(int $dataId, string $requestId = 'req-abc', string $ts = '1765360000', ?string $secret = self::SECRET): array
+    private function signedHeaders(int $dataId, string $requestId = 'req-abc', ?string $ts = null, ?string $secret = self::SECRET): array
     {
+        $ts ??= (string) now()->timestamp;
         $manifest = "id:{$dataId};request-id:{$requestId};ts:{$ts};";
 
         return [
@@ -305,5 +306,106 @@ class WebhookMercadoPagoSeguridadTest extends TestCase
         $this->fakeMpPayment(5018, 'booking:'.$this->booking->id, 100);
 
         $this->bookingWebhook(5018)->assertOk()->assertJson(['status' => 'processed']);
+    }
+
+    // ── M1 / IPN: las notificaciones ?topic=...&id=... no traen x-signature ────
+
+    // CU003: con secret configurado, la IPN de merchant_order sin firma se acepta
+    // (el handler re-consulta la orden y el pago en la API de MP).
+    public function test_con_secret_configurado_la_ipn_de_merchant_order_sin_firma_se_procesa()
+    {
+        config(['mercadopago.webhook_secret' => self::SECRET]);
+        $this->fakeOrder(85, 'pref-reserva', [5019]);
+        $this->fakeMpPayment(5019, 'booking:'.$this->booking->id, 100, orderId: 85);
+
+        $this->postJson('/api/v1/payments/webhook/mercado-pago?topic=merchant_order&id=85')
+            ->assertOk()
+            ->assertJson(['status' => 'processed']);
+
+        $this->assertInstanceOf(BookingConfirmed::class, $this->booking->fresh()->state);
+    }
+
+    public function test_con_secret_configurado_la_ipn_de_payment_sin_firma_se_procesa()
+    {
+        config(['mercadopago.webhook_secret' => self::SECRET]);
+        $this->fakeMpPayment(5020, 'booking:'.$this->booking->id, 100);
+
+        $this->postJson('/api/v1/payments/webhook/mercado-pago?topic=payment&id=5020')
+            ->assertOk()
+            ->assertJson(['status' => 'processed']);
+    }
+
+    // La IPN sin firma igual pasa por las validaciones del handler (monto, referencia).
+    public function test_ipn_sin_firma_con_monto_menor_no_confirma_la_reserva()
+    {
+        config(['mercadopago.webhook_secret' => self::SECRET]);
+        $this->fakeMpPayment(5021, 'booking:'.$this->booking->id, 1);
+
+        $this->postJson('/api/v1/payments/webhook/mercado-pago?topic=payment&id=5021')
+            ->assertOk()
+            ->assertJson(['status' => 'amount_mismatch']);
+
+        $this->assertInstanceOf(BookingPendingPayment::class, $this->booking->fresh()->state);
+    }
+
+    // Un webhook (type=payment) no se puede disfrazar de IPN agregando topic para saltear la firma.
+    public function test_webhook_con_data_id_y_topic_sin_firma_se_rechaza()
+    {
+        config(['mercadopago.webhook_secret' => self::SECRET]);
+        $this->fakeMpPayment(5022, 'booking:'.$this->booking->id, 100);
+
+        $this->postJson('/api/v1/payments/webhook/mercado-pago?data.id=5022&type=payment&topic=payment', [
+            'type' => 'payment',
+            'data' => ['id' => '5022'],
+        ])->assertStatus(401);
+    }
+
+    // ── M1 / bajo: el id firmado es el que se procesa, y ts no puede ser viejo ──
+
+    // La firma es del data.id del query; un body con otro id no puede usar esa firma.
+    public function test_el_id_procesado_es_el_firmado_del_query_aunque_el_body_traiga_otro()
+    {
+        config(['mercadopago.webhook_secret' => self::SECRET]);
+        $this->fakeMpPayment(5023, 'booking:'.$this->booking->id, 100);
+        $this->fakeMpPayment(5024, 'booking:'.$this->booking->id, 100);
+
+        $this->postJson('/api/v1/payments/webhook/mercado-pago?data.id=5023&type=payment', [
+            'type' => 'payment',
+            'data' => ['id' => '5024'],
+        ], $this->signedHeaders(5023))->assertOk()->assertJson(['status' => 'processed']);
+
+        $this->assertSame('5023', $this->booking->transaction->payments()->first()->external_id);
+        $this->assertDatabaseMissing('mercado_pago_processed_payments', ['mp_payment_id' => '5024']);
+    }
+
+    public function test_firma_con_ts_de_mas_de_10_minutos_se_rechaza()
+    {
+        config(['mercadopago.webhook_secret' => self::SECRET]);
+        $this->fakeMpPayment(5025, 'booking:'.$this->booking->id, 100);
+
+        $viejo = (string) now()->subMinutes(11)->timestamp;
+
+        $this->bookingWebhook(5025, $this->signedHeaders(5025, ts: $viejo))->assertStatus(401);
+        $this->assertInstanceOf(BookingPendingPayment::class, $this->booking->fresh()->state);
+    }
+
+    public function test_firma_con_ts_reciente_en_milisegundos_se_acepta()
+    {
+        config(['mercadopago.webhook_secret' => self::SECRET]);
+        $this->fakeMpPayment(5026, 'booking:'.$this->booking->id, 100);
+
+        $ms = (string) (now()->subMinutes(2)->timestamp * 1000);
+
+        $this->bookingWebhook(5026, $this->signedHeaders(5026, ts: $ms))->assertOk()->assertJson(['status' => 'processed']);
+    }
+
+    public function test_la_antiguedad_maxima_del_ts_es_configurable()
+    {
+        config(['mercadopago.webhook_secret' => self::SECRET, 'mercadopago.webhook_max_age_seconds' => 3600]);
+        $this->fakeMpPayment(5027, 'booking:'.$this->booking->id, 100);
+
+        $ts = (string) now()->subMinutes(30)->timestamp;
+
+        $this->bookingWebhook(5027, $this->signedHeaders(5027, ts: $ts))->assertOk()->assertJson(['status' => 'processed']);
     }
 }
