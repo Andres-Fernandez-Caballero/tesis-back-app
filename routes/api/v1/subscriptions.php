@@ -20,15 +20,21 @@ Route::prefix('subscriptions')
         // GET /api/v1/subscriptions/mp-return?status=...&subscription_id=...
         // ─────────────────────────────────────────────────────────────────────
         Route::get('/mp-return', function (Request $request) {
-            $status         = $request->query('status', 'pending');
+            $status = in_array($request->query('status'), ['success', 'failure', 'pending'], true)
+                ? $request->query('status')
+                : 'pending';
             $subscriptionId = $request->query('subscription_id');
 
             Log::info('MercadoPago retorno desde checkout de suscripción', [
-                'status'          => $status,
+                'status' => $status,
                 'subscription_id' => $subscriptionId,
             ]);
 
-            return redirect()->route('filament.app.pages.suscripcion', ['status' => $status]);
+            // MP vuelve por el host público (ngrok), pero la sesión del panel está en APP_URL:
+            // se arma la URL del panel con APP_URL para no pedir login de nuevo.
+            $path = route('filament.app.pages.suscripcion', ['status' => $status], absolute: false);
+
+            return redirect()->away(rtrim((string) config('app.url'), '/').$path);
         })->name('subscriptions.mp-return');
 
         Route::get('/plans', [SubscriptionsController::class, 'plans']);
