@@ -6,13 +6,19 @@ use Illuminate\Foundation\Configuration\Middleware;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
-        web: __DIR__ . '/../routes/web.php',
-        api: __DIR__ . '/../routes/api.php',
-        commands: __DIR__ . '/../routes/console.php',
+        web: __DIR__.'/../routes/web.php',
+        api: __DIR__.'/../routes/api.php',
+        commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
-        $middleware->trustProxies(at: '*');
+        // Fase 4 (A1/A2): X-Forwarded-* solo se acepta de los proxies listados en TRUSTED_PROXIES
+        // (por ejemplo, el balanceador de producción). Sin la variable no se confía en ninguno:
+        // así nadie falsea su IP para esquivar el límite de intentos ni cambia el host de los links.
+        if ($proxies = env('TRUSTED_PROXIES')) {
+            $middleware->trustProxies(at: $proxies === '*' ? '*' : array_map('trim', explode(',', $proxies)));
+        }
+        $middleware->trustHosts(); // en producción solo se acepta el host de APP_URL
         $middleware->appendToGroup('api', \App\Http\Middleware\RejectBannedUsers::class);
         // Usuario ya logueado que entra a /login: llevarlo a su panel según el rol
         $middleware->redirectUsersTo(function (\Illuminate\Http\Request $request) {

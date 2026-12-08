@@ -34,6 +34,7 @@ class ReservaConcurrenteMismoHorarioTest extends TestCase
 
         $this->crearEscenario();
         $this->therapist->especialidades()->attach($this->especialidad->id);
+        \App\Models\Therapists\Availability::create(['therapist_id' => $this->therapist->id, 'day_of_week' => [1, 2, 3, 4, 5, 6, 7], 'start_time' => '00:00', 'end_time' => '23:59']);
         $this->travelTo(Carbon::parse('2026-12-08 10:00:00'));
     }
 

@@ -11,6 +11,7 @@ namespace App\Services\Payments;
  *
  * Solo se aceptan esquemas de la app: el backend redirige ahí desde
  * /payments/mp-return, así que aceptar cualquier URL sería un open redirect.
+ * Las de Expo Go (exp://) solo fuera de producción y hacia una IP de la red local.
  */
 final class AppReturnUrl
 {
@@ -20,10 +21,32 @@ final class AppReturnUrl
             return false;
         }
 
-        $schemes = array_unique([(string) config('mercadopago.mobile_scheme', 'bodyfix'), 'exp', 'exps']);
         $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+        if (! str_starts_with(strtolower($url), $scheme.'://')) {
+            return false;
+        }
 
-        return in_array($scheme, $schemes, true) && str_starts_with(strtolower($url), $scheme.'://');
+        // El esquema propio de la app (bodyfix://). Nunca uno web: sería redirigir a cualquier sitio.
+        $appScheme = strtolower((string) config('mercadopago.mobile_scheme', 'bodyfix'));
+        if ($scheme === $appScheme && ! in_array($appScheme, ['http', 'https', 'exp', 'exps', ''], true)) {
+            return true;
+        }
+
+        // Fase 4 (M3): Expo Go solo en desarrollo y hacia la compu de desarrollo (red local).
+        return in_array($scheme, ['exp', 'exps'], true)
+            && ! app()->isProduction()
+            && self::isLocalHost((string) parse_url($url, PHP_URL_HOST));
+    }
+
+    private static function isLocalHost(string $host): bool
+    {
+        if ($host === 'localhost') {
+            return true;
+        }
+
+        // IP privada (192.168.x.x, 10.x.x.x, 172.16-31.x.x) o loopback.
+        return filter_var($host, FILTER_VALIDATE_IP) !== false
+            && filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
     }
 
     /** Agrega status y booking_id a la URL de retorno. */

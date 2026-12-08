@@ -27,16 +27,27 @@ class PaymentsController extends Controller
 
             if ($booking->user_id !== $request->user()->id) {
                 DB::rollBack();
+
                 return response()->json(['message' => 'Esta reserva no te pertenece.'], 403);
+            }
+
+            // CU009: solo se paga un turno que espera pago y que todavía no empezó.
+            if (! $booking->state instanceof \App\Models\Therapists\States\Booking\BookingPendingPayment
+                || $booking->appointmentDateTime()->lte(now())) {
+                DB::rollBack();
+
+                return response()->json(['message' => 'Este turno ya no se puede pagar.'], 422);
             }
 
             if (! $booking->transaction) {
                 DB::rollBack();
+
                 return response()->json(['message' => 'La reserva no tiene un pago asociado.'], 422);
             }
 
             if ($booking->transaction->hasApprovedPayment()) {
                 DB::rollBack();
+
                 return response()->json([
                     'message' => 'Ya existe un pago aprobado para esta reserva.',
                 ], 400);
@@ -51,15 +62,16 @@ class PaymentsController extends Controller
             DB::commit();
 
             return response()->json([
-                'message'     => 'Payment initiated',
+                'message' => 'Payment initiated',
                 'payment_url' => $paymentResult->payment_url,
             ], 200);
         } catch (\Exception $e) {
             DB::rollBack();
             Log::error('Payment processing error', [
                 'message' => $e->getMessage(),
-                'trace'   => $e->getTraceAsString(),
+                'trace' => $e->getTraceAsString(),
             ]);
+
             return response()->json([
                 'message' => 'No se pudo procesar el pago. Por favor intentá de nuevo.',
             ], 500);
@@ -84,8 +96,8 @@ class PaymentsController extends Controller
             $status = $handler->handleBookingNotification($type, $resourceId);
         } catch (\Throwable $e) {
             Log::error('MercadoPago webhook: error procesando notificación', [
-                'type'  => $type,
-                'id'    => $resourceId,
+                'type' => $type,
+                'id' => $resourceId,
                 'error' => $e->getMessage(),
                 'trace' => $e->getTraceAsString(),
             ]);

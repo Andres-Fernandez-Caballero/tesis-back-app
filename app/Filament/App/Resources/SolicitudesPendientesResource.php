@@ -26,11 +26,15 @@ class SolicitudesPendientesResource extends Resource
 
     protected static ?string $model = Booking::class;
 
-    protected static ?string $navigationIcon  = 'heroicon-o-calendar-days';
+    protected static ?string $navigationIcon = 'heroicon-o-calendar-days';
+
     protected static ?string $navigationLabel = 'Turnos';
+
     protected static ?string $pluralModelLabel = 'Turnos confirmados';
-    protected static ?string $modelLabel      = 'Turno';
-    protected static ?int    $navigationSort  = 0;
+
+    protected static ?string $modelLabel = 'Turno';
+
+    protected static ?int $navigationSort = 0;
 
     public static function canViewAny(): bool
     {
@@ -97,16 +101,14 @@ class SolicitudesPendientesResource extends Resource
             ->columns([
                 Tables\Columns\TextColumn::make('user.name')
                     ->label('Cliente')
-                    ->formatStateUsing(fn ($state, Booking $record) =>
-                        trim(($record->user?->name ?? '') . ' ' . ($record->user?->last_name ?? ''))
+                    ->formatStateUsing(fn ($state, Booking $record) => trim(($record->user?->name ?? '').' '.($record->user?->last_name ?? ''))
                     )
                     ->searchable()
                     ->sortable(),
 
                 Tables\Columns\TextColumn::make('masajista')
                     ->label('Masajista')
-                    ->getStateUsing(fn (Booking $record): string =>
-                        trim(($record->therapist?->nombre ?? '') . ' ' . ($record->therapist?->apellido ?? '')) ?: '—'
+                    ->getStateUsing(fn (Booking $record): string => trim(($record->therapist?->nombre ?? '').' '.($record->therapist?->apellido ?? '')) ?: '—'
                     ),
 
                 Tables\Columns\TextColumn::make('date')
@@ -116,8 +118,7 @@ class SolicitudesPendientesResource extends Resource
 
                 Tables\Columns\TextColumn::make('start_time')
                     ->label('Horario')
-                    ->formatStateUsing(fn ($state, Booking $record) =>
-                        substr($state ?? '', 0, 5) . ' – ' . substr($record->end_time ?? '', 0, 5)
+                    ->formatStateUsing(fn ($state, Booking $record) => substr($state ?? '', 0, 5).' – '.substr($record->end_time ?? '', 0, 5)
                     ),
 
                 Tables\Columns\TextColumn::make('especialidad.nombre')
@@ -128,7 +129,7 @@ class SolicitudesPendientesResource extends Resource
                 Tables\Columns\TextColumn::make('price')
                     ->label('Monto abonado')
                     ->formatStateUsing(fn ($state) => $state !== null
-                        ? '$ ' . number_format((float) $state, 0, ',', '.')
+                        ? '$ '.number_format((float) $state, 0, ',', '.')
                         : '—'
                     ),
             ])
@@ -147,15 +148,21 @@ class SolicitudesPendientesResource extends Resource
                     ->requiresConfirmation()
                     ->modalHeading('Finalizar turno')
                     ->modalDescription('¿Confirmar que este turno fue realizado?')
-                    ->visible(fn (Booking $record) => $record->state instanceof BookingConfirmed)
+                    ->visible(fn (Booking $record) => $record->canBeCompleted())
                     ->action(function (Booking $record): void {
+                        if (! $record->canBeCompleted()) {
+                            Notification::make()->title('Solo se puede finalizar un turno que ya empezó')->warning()->send();
+
+                            return;
+                        }
+
                         $record->state->transitionTo(BookingCompleted::class);
 
                         if ($record->user) {
                             $record->user->notify(new UserNotification(
                                 title: '¡Turno finalizado! ⭐',
-                                body:  '¿Qué te pareció el servicio? Tocá aquí para dejar tu calificación.',
-                                data:  ['screen' => 'review', 'bookingId' => $record->id],
+                                body: '¿Qué te pareció el servicio? Tocá aquí para dejar tu calificación.',
+                                data: ['screen' => 'review', 'bookingId' => $record->id],
                             ));
                         }
 
@@ -203,8 +210,8 @@ class SolicitudesPendientesResource extends Resource
 
                         $title = match (true) {
                             $result->refunded() => 'Turno cancelado y reembolso emitido',
-                            $result->failed()   => 'Turno cancelado (el reembolso falló: se avisó al administrador)',
-                            default             => 'Turno cancelado',
+                            $result->failed() => 'Turno cancelado (el reembolso falló: se avisó al administrador)',
+                            default => 'Turno cancelado',
                         };
 
                         Notification::make()

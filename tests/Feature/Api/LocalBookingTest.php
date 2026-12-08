@@ -7,7 +7,6 @@ use App\Models\Local;
 use App\Models\Subscriptions\Plan;
 use App\Models\Subscriptions\Subscription;
 use App\Models\Therapists\Booking;
-use App\Models\Therapists\States\Booking\BookingConfirmed;
 use App\Models\Therapists\Therapist;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -53,12 +52,16 @@ class LocalBookingTest extends TestCase
 
     private function createTherapist(Local $local): Therapist
     {
-        return Therapist::create([
+        $therapist = Therapist::create([
             'type' => 'MassageTherapist',
             'local_id' => $local->id,
             'nombre' => 'Terapeuta de Prueba',
             'activo' => true,
         ]);
+        // M4: el masajista atiende todo el día (la reserva valida la disponibilidad).
+        \App\Models\Therapists\Availability::create(['therapist_id' => $therapist->id, 'day_of_week' => [1, 2, 3, 4, 5, 6, 7], 'start_time' => '00:00', 'end_time' => '23:59']);
+
+        return $therapist;
     }
 
     private function createEspecialidad(Local $local, string $nombre = 'Masaje descontracturante'): Especialidad

@@ -23,7 +23,7 @@ class MiCalendarioWidget extends FullCalendarWidget
 
     protected static bool $isDiscovered = false;
 
-    public Model | string | null $model = Booking::class;
+    public Model|string|null $model = Booking::class;
 
     public static function canView(): bool
     {
@@ -48,7 +48,7 @@ class MiCalendarioWidget extends FullCalendarWidget
 
         // Usar la columna `date` (DATE) para el filtrado, no `start_time` (TIME)
         $from = Carbon::parse($info['start'])->toDateString();
-        $to   = Carbon::parse($info['end'])->toDateString();
+        $to = Carbon::parse($info['end'])->toDateString();
 
         return Booking::with(['user', 'especialidad'])
             ->where('therapist_id', $therapistId)
@@ -56,17 +56,17 @@ class MiCalendarioWidget extends FullCalendarWidget
             ->whereDate('date', '<=', $to)
             ->get()
             ->map(fn (Booking $booking) => [
-                'id'    => $booking->id,
+                'id' => $booking->id,
                 'title' => $this->buildEventTitle($booking),
                 // Combinar date (DATE) + start_time (TIME) en un datetime ISO
-                'start' => $booking->date . 'T' . $booking->start_time,
-                'end'   => $booking->date . 'T' . $booking->end_time,
+                'start' => $booking->date.'T'.$booking->start_time,
+                'end' => $booking->date.'T'.$booking->end_time,
                 'color' => $this->stateColor($booking->state::class),
             ])
             ->toArray();
     }
 
-    public function resolveRecord(int | string $key): Model
+    public function resolveRecord(int|string $key): Model
     {
         // Solo turnos propios del masajista (el id llega desde el navegador vía Livewire)
         return Booking::with(['user', 'especialidad'])
@@ -80,7 +80,7 @@ class MiCalendarioWidget extends FullCalendarWidget
             Placeholder::make('cliente')
                 ->label('Cliente')
                 ->content(fn (?Booking $record) => $record
-                    ? trim(($record->user?->name ?? '') . ' ' . ($record->user?->last_name ?? ''))
+                    ? trim(($record->user?->name ?? '').' '.($record->user?->last_name ?? ''))
                     : '—'),
 
             Placeholder::make('fecha')
@@ -92,7 +92,7 @@ class MiCalendarioWidget extends FullCalendarWidget
             Placeholder::make('horario')
                 ->label('Horario')
                 ->content(fn (?Booking $record) => $record
-                    ? (substr($record->start_time ?? '', 0, 5) . ' – ' . substr($record->end_time ?? '', 0, 5))
+                    ? (substr($record->start_time ?? '', 0, 5).' – '.substr($record->end_time ?? '', 0, 5))
                     : '—'),
 
             Placeholder::make('especialidad')
@@ -102,7 +102,7 @@ class MiCalendarioWidget extends FullCalendarWidget
             Placeholder::make('precio')
                 ->label('Monto abonado')
                 ->content(fn (?Booking $record) => $record?->price !== null
-                    ? '$ ' . number_format((float) $record->price, 2, ',', '.')
+                    ? '$ '.number_format((float) $record->price, 2, ',', '.')
                     : '—'),
 
             Placeholder::make('state')
@@ -135,10 +135,15 @@ class MiCalendarioWidget extends FullCalendarWidget
                 ->modalDescription('¿Marcar este turno como finalizado?')
                 ->visible(fn () => isset($this->record)
                     && $this->record instanceof Booking
-                    && $this->record->state instanceof BookingConfirmed)
+                    && $this->record->canBeCompleted())
                 ->action(function (): void {
                     /** @var Booking $booking */
                     $booking = $this->record;
+                    if (! $booking->canBeCompleted()) {
+                        Notification::make()->title('Solo se puede finalizar un turno que ya empezó')->warning()->send();
+
+                        return;
+                    }
                     $booking->state->transitionTo(BookingCompleted::class);
                     $this->refreshRecords();
 
@@ -162,7 +167,7 @@ class MiCalendarioWidget extends FullCalendarWidget
     private function buildEventTitle(Booking $booking): string
     {
         $client = $booking->user?->name ?? 'Cliente';
-        $esp    = $booking->especialidad?->nombre ?? '';
+        $esp = $booking->especialidad?->nombre ?? '';
 
         return $esp ? "{$client} ({$esp})" : $client;
     }
@@ -170,11 +175,11 @@ class MiCalendarioWidget extends FullCalendarWidget
     private function stateColor(string $stateClass): string
     {
         return match ($stateClass) {
-            BookingPending::class   => '#F59E0B',
+            BookingPending::class => '#F59E0B',
             BookingConfirmed::class => '#10B981',
             BookingCompleted::class => '#6B7280',
             BookingCancelled::class => '#EF4444',
-            default                 => '#6B7280',
+            default => '#6B7280',
         };
     }
 }

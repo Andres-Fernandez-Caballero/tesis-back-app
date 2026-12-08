@@ -2,9 +2,7 @@
 
 namespace App\Http\Requests\Payments;
 
-use App\Enums\Role;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Support\Facades\Auth;
 
 class CreatePaymentRequest extends FormRequest
 {
@@ -24,11 +22,12 @@ class CreatePaymentRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'payment_method' => 'required|string',
-            'booking_id'     => 'required|exists:bookings,id',
-            'platform'       => 'sometimes|string|in:web,native',
+            // C1 (Fase 4): "fake" confirma sin cobrar, así que solo se acepta si se habilita a propósito.
+            'payment_method' => ['required', 'string', \Illuminate\Validation\Rule::in(self::allowedMethods())],
+            'booking_id' => 'required|exists:bookings,id',
+            'platform' => 'sometimes|string|in:web,native',
             // A dónde vuelve la app después del checkout (solo esquemas de la app).
-            'return_url'     => ['nullable', 'string', 'max:300', function (string $attribute, mixed $value, \Closure $fail) {
+            'return_url' => ['nullable', 'string', 'max:300', function (string $attribute, mixed $value, \Closure $fail) {
                 if (! \App\Services\Payments\AppReturnUrl::isAllowed((string) $value)) {
                     $fail('La URL de retorno no es válida.');
                 }
@@ -36,14 +35,27 @@ class CreatePaymentRequest extends FormRequest
         ];
     }
 
+    /** @return list<string> */
+    public static function allowedMethods(): array
+    {
+        $methods = [\App\Enums\PaymentMethod::MERCADO_PAGO->value];
+
+        if (config('payments.allow_fake')) {
+            $methods[] = \App\Enums\PaymentMethod::FAKE->value;
+        }
+
+        return $methods;
+    }
+
     public function messages(): array
     {
         return [
             'payment_method.required' => 'El método de pago es obligatorio.',
-            'payment_method.string'   => 'El método de pago debe ser una cadena de texto.',
-            'booking_id.required'     => 'El ID de la reserva es obligatorio.',
-            'booking_id.exists'       => 'El ID de la reserva debe existir en la base de datos.',
-            'platform.in'             => 'La plataforma debe ser "web" o "native".',
+            'payment_method.string' => 'El método de pago debe ser una cadena de texto.',
+            'booking_id.required' => 'El ID de la reserva es obligatorio.',
+            'booking_id.exists' => 'El ID de la reserva debe existir en la base de datos.',
+            'payment_method.in' => 'Método de pago no disponible.',
+            'platform.in' => 'La plataforma debe ser "web" o "native".',
         ];
     }
 }

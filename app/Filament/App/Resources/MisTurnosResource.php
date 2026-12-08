@@ -27,11 +27,15 @@ class MisTurnosResource extends Resource
 {
     protected static ?string $model = Booking::class;
 
-    protected static ?string $navigationIcon  = 'heroicon-o-clipboard-document-list';
+    protected static ?string $navigationIcon = 'heroicon-o-clipboard-document-list';
+
     protected static ?string $navigationLabel = 'Mis turnos';
+
     protected static ?string $pluralModelLabel = 'Mis turnos';
-    protected static ?string $modelLabel      = 'Turno';
-    protected static ?int    $navigationSort  = 1;
+
+    protected static ?string $modelLabel = 'Turno';
+
+    protected static ?int $navigationSort = 1;
 
     public static function canViewAny(): bool
     {
@@ -71,7 +75,7 @@ class MisTurnosResource extends Resource
             ->columns([
                 Tables\Columns\TextColumn::make('user.name')
                     ->label('Cliente')
-                    ->formatStateUsing(fn ($state, Booking $record) => trim(($record->user?->name ?? '') . ' ' . ($record->user?->last_name ?? '')))
+                    ->formatStateUsing(fn ($state, Booking $record) => trim(($record->user?->name ?? '').' '.($record->user?->last_name ?? '')))
                     ->searchable()
                     ->sortable(),
 
@@ -82,8 +86,7 @@ class MisTurnosResource extends Resource
 
                 Tables\Columns\TextColumn::make('start_time')
                     ->label('Horario')
-                    ->formatStateUsing(fn ($state, Booking $record) =>
-                        substr($state ?? '', 0, 5) . ' – ' . substr($record->end_time ?? '', 0, 5)
+                    ->formatStateUsing(fn ($state, Booking $record) => substr($state ?? '', 0, 5).' – '.substr($record->end_time ?? '', 0, 5)
                     ),
 
                 Tables\Columns\TextColumn::make('especialidad.nombre')
@@ -94,7 +97,7 @@ class MisTurnosResource extends Resource
                 Tables\Columns\TextColumn::make('price')
                     ->label('Monto abonado')
                     ->formatStateUsing(fn ($state) => $state !== null
-                        ? '$ ' . number_format((float) $state, 0, ',', '.')
+                        ? '$ '.number_format((float) $state, 0, ',', '.')
                         : '—'
                     )
                     ->placeholder('—'),
@@ -104,21 +107,21 @@ class MisTurnosResource extends Resource
                     ->badge()
                     ->formatStateUsing(fn ($state) => match (get_class($state)) {
                         BookingPendingPayment::class => 'Pago pendiente',
-                        BookingPending::class        => 'Pendiente',
-                        BookingConfirmed::class      => 'Confirmado',
-                        BookingCompleted::class      => 'Finalizado',
-                        BookingCancelled::class      => 'Cancelado',
-                        BookingExpired::class        => 'Expirado',
-                        default                      => $state->label(),
+                        BookingPending::class => 'Pendiente',
+                        BookingConfirmed::class => 'Confirmado',
+                        BookingCompleted::class => 'Finalizado',
+                        BookingCancelled::class => 'Cancelado',
+                        BookingExpired::class => 'Expirado',
+                        default => $state->label(),
                     })
                     ->color(fn ($state) => match (get_class($state)) {
                         BookingPendingPayment::class => 'info',
-                        BookingPending::class        => 'warning',
-                        BookingConfirmed::class      => 'success',
-                        BookingCompleted::class      => 'gray',
-                        BookingCancelled::class      => 'danger',
-                        BookingExpired::class        => 'danger',
-                        default                      => 'gray',
+                        BookingPending::class => 'warning',
+                        BookingConfirmed::class => 'success',
+                        BookingCompleted::class => 'gray',
+                        BookingCancelled::class => 'danger',
+                        BookingExpired::class => 'danger',
+                        default => 'gray',
                     }),
             ])
             ->defaultSort('date', 'desc')
@@ -127,11 +130,11 @@ class MisTurnosResource extends Resource
                     ->label('Estado')
                     ->options([
                         'pending_payment' => 'Pago pendiente',
-                        'pending'         => 'Pendiente',
-                        'confirmed'       => 'Confirmado',
-                        'completed'       => 'Finalizado',
-                        'cancelled'       => 'Cancelado',
-                        'expired'         => 'Expirado',
+                        'pending' => 'Pendiente',
+                        'confirmed' => 'Confirmado',
+                        'completed' => 'Finalizado',
+                        'cancelled' => 'Cancelado',
+                        'expired' => 'Expirado',
                     ])
                     ->query(fn (Builder $query, array $data) => $data['value']
                         ? $query->where('state', $data['value'])
@@ -146,15 +149,21 @@ class MisTurnosResource extends Resource
                     ->requiresConfirmation()
                     ->modalHeading('Finalizar turno')
                     ->modalDescription('¿Confirmar que este turno fue realizado?')
-                    ->visible(fn (Booking $record) => $record->state instanceof BookingConfirmed)
+                    ->visible(fn (Booking $record) => $record->canBeCompleted())
                     ->action(function (Booking $record): void {
+                        if (! $record->canBeCompleted()) {
+                            Notification::make()->title('Solo se puede finalizar un turno que ya empezó')->warning()->send();
+
+                            return;
+                        }
+
                         $record->state->transitionTo(BookingCompleted::class);
 
                         if ($record->user) {
                             $record->user->notify(new UserNotification(
                                 title: '¡Turno finalizado! ⭐',
-                                body:  '¿Qué te pareció el servicio? Tocá aquí para dejar tu calificación.',
-                                data:  ['screen' => 'review', 'bookingId' => $record->id],
+                                body: '¿Qué te pareció el servicio? Tocá aquí para dejar tu calificación.',
+                                data: ['screen' => 'review', 'bookingId' => $record->id],
                             ));
                         }
 
@@ -202,8 +211,8 @@ class MisTurnosResource extends Resource
 
                         $title = match (true) {
                             $result->refunded() => 'Turno cancelado y reembolso emitido',
-                            $result->failed()   => 'Turno cancelado (el reembolso falló: se avisó al administrador)',
-                            default             => 'Turno cancelado',
+                            $result->failed() => 'Turno cancelado (el reembolso falló: se avisó al administrador)',
+                            default => 'Turno cancelado',
                         };
 
                         Notification::make()

@@ -11,10 +11,9 @@ use App\Models\Therapists\States\Booking\BookingCompleted;
 use App\Models\Therapists\States\Booking\BookingConfirmed;
 use App\Models\Therapists\States\Booking\BookingPending;
 use App\Models\Therapists\States\Booking\BookingPendingPayment;
-use App\Services\BookingService;
 use App\Services\Bookings\BookingCancellationService;
 use App\Services\Bookings\BookingNotCancellableException;
-use App\Services\MercadoPagoService;
+use App\Services\BookingService;
 use App\Services\Payments\MercadoPagoWebhookHandler;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -46,7 +45,8 @@ class BookingController extends Controller
     public function index(Request $request)
     {
         $pagination = $request->query('pagination', 10);
-        $bookings = $this->service->getAllBookings((int)$pagination);
+        $bookings = $this->service->getAllBookings((int) $pagination);
+
         return BookingResource::collection($bookings);
     }
 
@@ -54,7 +54,8 @@ class BookingController extends Controller
     {
         $client = $request->user();
         $pagination = $request->query('pagination', 10);
-        $bookings = $this->service->getClientBookings($client, (int)$pagination);
+        $bookings = $this->service->getClientBookings($client, (int) $pagination);
+
         return BookingResource::collection($bookings);
     }
 
@@ -96,7 +97,7 @@ class BookingController extends Controller
         }
 
         return response()->json([
-            'state'          => $booking->getRawOriginal('state'),
+            'state' => $booking->getRawOriginal('state'),
             'payment_status' => $booking->transaction?->hasApprovedPayment() ? 'approved' : 'pending',
         ]);
     }
@@ -191,8 +192,8 @@ class BookingController extends Controller
 
         return response()->json([
             'message' => $message,
-            'refund'  => $result->toArray(),
-            'data'    => BookingResource::make($booking),
+            'refund' => $result->toArray(),
+            'data' => BookingResource::make($booking),
         ]);
     }
 
@@ -225,7 +226,7 @@ class BookingController extends Controller
         }
 
         $data = $request->validate([
-            'date'       => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
+            'date' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
             'start_time' => ['required', 'date_format:H:i'],
         ]);
 
@@ -247,6 +248,15 @@ class BookingController extends Controller
             return response()->json([
                 'message' => 'La nueva fecha no puede ser más de 24 horas posteriores a la fecha original del turno.',
             ], 422);
+        }
+
+        // R4 (Fase 4, M4): la nueva fecha tiene que estar dentro de la disponibilidad del masajista.
+        $problema = $booking->local
+            ? app(\App\Services\LocalAvailabilityService::class)
+                ->scheduleProblem($booking->local, $booking->therapist_id, $data['date'], $data['start_time'])
+            : null;
+        if ($problema !== null) {
+            return response()->json(['message' => $problema], 422);
         }
 
         // CU008/R4: el chequeo de conflicto va dentro de la transacción con la
@@ -275,9 +285,9 @@ class BookingController extends Controller
             }
 
             $locked->update([
-                'date'             => $data['date'],
-                'start_time'       => $data['start_time'],
-                'end_time'         => $endTime,
+                'date' => $data['date'],
+                'start_time' => $data['start_time'],
+                'end_time' => $endTime,
                 'reschedule_count' => $locked->reschedule_count + 1,
             ]);
 
@@ -290,7 +300,7 @@ class BookingController extends Controller
 
         return response()->json([
             'message' => 'Turno reprogramado correctamente.',
-            'data'    => BookingResource::make($booking->fresh()),
+            'data' => BookingResource::make($booking->fresh()),
         ]);
     }
 }

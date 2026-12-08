@@ -27,7 +27,9 @@ class BookingRescheduleTest extends TestCase
     use RefreshDatabase;
 
     private Local $local;
+
     private Therapist $therapist;
+
     private Especialidad $especialidad;
 
     protected function setUp(): void
@@ -57,6 +59,8 @@ class BookingRescheduleTest extends TestCase
             'nombre' => 'Terapeuta de Prueba',
             'activo' => true,
         ]);
+        // M4: el masajista atiende todo el día (la reprogramación valida la disponibilidad).
+        \App\Models\Therapists\Availability::create(['therapist_id' => $this->therapist->id, 'day_of_week' => [1, 2, 3, 4, 5, 6, 7], 'start_time' => '00:00', 'end_time' => '23:59']);
 
         $this->especialidad = Especialidad::create([
             'local_id' => $this->local->id,
@@ -96,8 +100,8 @@ class BookingRescheduleTest extends TestCase
             'payment_status' => PaymentStatus::APPROVED,
             'payment_method' => PaymentMethod::MERCADO_PAGO,
             'amount' => 100,
-            'external_id' => 'mp-test-' . $booking->id,
-            'preference_id' => 'pref-test-' . $booking->id,
+            'external_id' => 'mp-test-'.$booking->id,
+            'preference_id' => 'pref-test-'.$booking->id,
         ]);
 
         return $booking->fresh();

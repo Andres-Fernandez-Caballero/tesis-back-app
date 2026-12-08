@@ -108,7 +108,8 @@ class LocalController extends Controller
             // Especialidad obligatoria: todo turno requiere especialidad con precio
             'especialidad_id' => ['required', 'integer', \Illuminate\Validation\Rule::exists('especialidades', 'id')
                 ->where('local_id', $local->id)],
-            'date' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
+            // Fase 4 (M4): mismo horizonte que la grilla de horarios (máximo 60 días).
+            'date' => ['required', 'date_format:Y-m-d', 'after_or_equal:today', 'before_or_equal:'.now()->addDays(60)->toDateString()],
             'start_time' => ['required', 'date_format:H:i'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
@@ -118,6 +119,12 @@ class LocalController extends Controller
             return response()->json([
                 'message' => 'Ese horario ya pasó. Elegí uno más adelante.',
             ], 422);
+        }
+
+        // CU008 (Fase 4, M4): el horario tiene que estar dentro de la disponibilidad del masajista.
+        $problema = $this->localAvailabilityService->scheduleProblem($local, (int) $data['masajista_id'], $data['date'], $data['start_time']);
+        if ($problema !== null) {
+            return response()->json(['message' => $problema], 422);
         }
 
         $endTime = Carbon::createFromFormat('H:i', $data['start_time'])

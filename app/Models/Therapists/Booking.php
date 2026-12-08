@@ -137,6 +137,12 @@ class Booking extends Model
         return ! now()->lt($this->appointmentDateTime());
     }
 
+    /** Fase 4 (M1): solo se finaliza un turno confirmado que ya empezó (protege R2 y CU010). */
+    public function canBeCompleted(): bool
+    {
+        return $this->state instanceof \App\Models\Therapists\States\Booking\BookingConfirmed && $this->hasStarted();
+    }
+
     /** Fecha del turno para los textos que ve el usuario (dd/mm/aaaa). */
     public function displayDate(): string
     {

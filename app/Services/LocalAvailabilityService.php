@@ -105,21 +105,8 @@ class LocalAvailabilityService
             );
         }
 
-        return $query->get()->filter(function ($masajista) use ($carbonDate, $date, $startTime, $endTime): bool {
-            // Weekly availability must cover the full slot window
-            $hasWindow = $this->availabilityRepository
-                ->getWeeklyAvailability($masajista->id, $carbonDate->dayOfWeekIso)
-                ->contains(fn ($av) => substr($av->start_time, 0, 5) <= $startTime &&
-                    substr($av->end_time, 0, 5) >= $endTime
-                );
-
-            if (! $hasWindow) {
-                return false;
-            }
-
-            // Reject if a full-day exception exists
-            $exceptions = $this->availabilityRepository->getExceptions($masajista->id, $carbonDate);
-            if ($exceptions->contains(fn ($e) => is_null($e->start_time) && is_null($e->end_time))) {
+        return $query->get()->filter(function ($masajista) use ($local, $date, $startTime, $endTime): bool {
+            if ($this->scheduleProblem($local, $masajista->id, $date, $startTime) !== null) {
                 return false;
             }
 
@@ -131,5 +118,38 @@ class LocalAvailabilityService
                 ->whereState('state', [BookingPendingPayment::class, BookingPending::class, BookingConfirmed::class])
                 ->exists();
         })->values();
+    }
+
+    /**
+     * Fase 4 (M4), CU008/R4: por qué el masajista no puede tomar un turno en ese horario
+     * (fuera de su disponibilidad semanal, día o franja bloqueada, o pasa la medianoche).
+     * Devuelve null si puede. No mira los otros turnos: eso se chequea con la agenda bloqueada.
+     */
+    public function scheduleProblem(Local $local, int $therapistId, string $date, string $startTime): ?string
+    {
+        $startTime = substr($startTime, 0, 5);
+        $inicio = Carbon::parse("{$date} {$startTime}");
+        $fin = $inicio->copy()->addMinutes($local->slot_duration_minutes);
+
+        if (! $fin->isSameDay($inicio)) {
+            return 'El turno no puede terminar después de la medianoche.';
+        }
+
+        $endTime = $fin->format('H:i');
+        $noAtiende = 'El masajista no atiende en ese horario. Elegí otro.';
+
+        $cubre = $this->availabilityRepository
+            ->getWeeklyAvailability($therapistId, $inicio->dayOfWeekIso)
+            ->contains(fn ($av) => substr($av->start_time, 0, 5) <= $startTime && substr($av->end_time, 0, 5) >= $endTime);
+
+        if (! $cubre) {
+            return $noAtiende;
+        }
+
+        $bloqueado = $this->availabilityRepository->getExceptions($therapistId, $inicio)
+            ->contains(fn ($e) => (is_null($e->start_time) && is_null($e->end_time))
+                || (substr((string) $e->start_time, 0, 5) < $endTime && substr((string) $e->end_time, 0, 5) > $startTime));
+
+        return $bloqueado ? $noAtiende : null;
     }
 }

@@ -5,7 +5,7 @@ namespace App\Models\Users\Traits;
 use App\Enums\Role;
 use Filament\Panel;
 
-/* 
+/*
     * Este trait agrupa todas las configuraciones de paneles de Filament
     * debe implenentarse en el modelo User las siguientes interfaces
         - FilamentUser
@@ -18,6 +18,11 @@ trait HasUserFilamentConfig
 {
     public function canAccessPanel(Panel $panel): bool
     {
+        // Fase 4 (M2): un usuario bloqueado no entra a ningún panel.
+        if ($this->state instanceof \App\Models\Users\States\BannedUserState) {
+            return false;
+        }
+
         $panelId = $panel->getId();
         switch ($panelId) {
             case 'admin':
@@ -28,6 +33,7 @@ trait HasUserFilamentConfig
             default:
                 return false;
         }
+
         return $this->hasRole(Role::ADMIN);
     }
 
