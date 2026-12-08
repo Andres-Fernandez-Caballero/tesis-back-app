@@ -44,6 +44,8 @@ return [
 
     'google' => [
         'maps_api_key' => env('GOOGLE_MAPS_API_KEY'),
+        // Clave para el navegador (buscador de direcciones), restringida por dominio
+        'maps_browser_key' => env('GOOGLE_MAPS_BROWSER_KEY'),
     ],
 
 ];

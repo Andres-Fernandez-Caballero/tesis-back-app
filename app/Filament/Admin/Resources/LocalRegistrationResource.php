@@ -19,9 +19,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role as SpatieRole;
@@ -167,7 +165,7 @@ class LocalRegistrationResource extends Resource
 
                 Tables\Columns\TextColumn::make('nombre')
                     ->label('Responsable')
-                    ->formatStateUsing(fn ($record) => trim(($record->nombre ?? '') . ' ' . ($record->apellido ?? '')))
+                    ->formatStateUsing(fn ($record) => trim(($record->nombre ?? '').' '.($record->apellido ?? '')))
                     ->searchable(['nombre', 'apellido']),
 
                 Tables\Columns\TextColumn::make('email')
@@ -240,15 +238,15 @@ class LocalRegistrationResource extends Resource
 
                         if ($owner) {
                             $owner->forceFill([
-                                'password'             => Hash::make($password),
+                                'password' => Hash::make($password),
                                 'must_change_password' => true,
                             ])->save();
                         } else {
                             $owner = User::create([
-                                'name'                 => $record->nombre ?? $record->nombre_local,
-                                'last_name'            => $record->apellido,
-                                'email'                => $record->email,
-                                'password'             => Hash::make($password),
+                                'name' => $record->nombre ?? $record->nombre_local,
+                                'last_name' => $record->apellido,
+                                'email' => $record->email,
+                                'password' => Hash::make($password),
                                 'must_change_password' => true,
                             ]);
                         }
@@ -262,19 +260,19 @@ class LocalRegistrationResource extends Resource
 
                         // 4. Crear el local y linkearlo al usuario
                         $local = Local::create([
-                            'nombre_local'          => $record->nombre_local,
-                            'direccion'             => $record->direccion,
-                            'cuit'                  => $record->cuit,
-                            'telefono'              => $record->telefono,
-                            'email'                 => $record->email,
-                            'descripcion'           => $record->descripcion,
-                            'localidad'             => $record->localidad,
-                            'latitude'              => $record->latitude,
-                            'longitude'             => $record->longitude,
-                            'instagram'             => $record->instagram,
-                            'status'                => 'active',
+                            'nombre_local' => $record->nombre_local,
+                            'direccion' => $record->direccion,
+                            'cuit' => $record->cuit,
+                            'telefono' => $record->telefono,
+                            'email' => $record->email,
+                            'descripcion' => $record->descripcion,
+                            'localidad' => $record->localidad,
+                            'latitude' => $record->latitude,
+                            'longitude' => $record->longitude,
+                            'instagram' => $record->instagram,
+                            'status' => 'active',
                             'local_registration_id' => $record->id,
-                            'user_id'               => $owner->id,
+                            'user_id' => $owner->id,
                         ]);
 
                         // 5. Geocodificar si no vienen coordenadas en la solicitud
@@ -352,20 +350,22 @@ class LocalRegistrationResource extends Resource
                         ->modalSubmitActionLabel('Sí, aprobar todas')
                         ->deselectRecordsAfterCompletion()
                         ->action(function (\Illuminate\Database\Eloquent\Collection $records): void {
-                            $aprobados  = 0;
-                            $omitidos   = 0;
+                            $aprobados = 0;
+                            $omitidos = 0;
                             $conflictos = 0;
-                            $mailFails  = 0;
+                            $mailFails = 0;
 
                             foreach ($records as $record) {
                                 if ($record->status !== LocalRegistrationStatus::PENDING) {
                                     $omitidos++;
+
                                     continue;
                                 }
 
                                 // CU015 5B: no aprobar si ya existe un local con el mismo CUIT o email (índices únicos).
                                 if (self::hasConflictingLocal($record)) {
                                     $conflictos++;
+
                                     continue;
                                 }
 
@@ -375,15 +375,15 @@ class LocalRegistrationResource extends Resource
 
                                 if ($owner) {
                                     $owner->forceFill([
-                                        'password'             => Hash::make($password),
+                                        'password' => Hash::make($password),
                                         'must_change_password' => true,
                                     ])->save();
                                 } else {
                                     $owner = User::create([
-                                        'name'                 => $record->nombre ?? $record->nombre_local,
-                                        'last_name'            => $record->apellido,
-                                        'email'                => $record->email,
-                                        'password'             => Hash::make($password),
+                                        'name' => $record->nombre ?? $record->nombre_local,
+                                        'last_name' => $record->apellido,
+                                        'email' => $record->email,
+                                        'password' => Hash::make($password),
                                         'must_change_password' => true,
                                     ]);
                                 }
@@ -394,19 +394,19 @@ class LocalRegistrationResource extends Resource
                                 $owner->assignRole(Role::SPA_OWNER->value);
 
                                 $local = Local::create([
-                                    'nombre_local'          => $record->nombre_local,
-                                    'direccion'             => $record->direccion,
-                                    'cuit'                  => $record->cuit,
-                                    'telefono'              => $record->telefono,
-                                    'email'                 => $record->email,
-                                    'descripcion'           => $record->descripcion,
-                                    'localidad'             => $record->localidad,
-                                    'latitude'              => $record->latitude,
-                                    'longitude'             => $record->longitude,
-                                    'instagram'             => $record->instagram,
-                                    'status'                => 'active',
+                                    'nombre_local' => $record->nombre_local,
+                                    'direccion' => $record->direccion,
+                                    'cuit' => $record->cuit,
+                                    'telefono' => $record->telefono,
+                                    'email' => $record->email,
+                                    'descripcion' => $record->descripcion,
+                                    'localidad' => $record->localidad,
+                                    'latitude' => $record->latitude,
+                                    'longitude' => $record->longitude,
+                                    'instagram' => $record->instagram,
+                                    'status' => 'active',
                                     'local_registration_id' => $record->id,
-                                    'user_id'               => $owner->id,
+                                    'user_id' => $owner->id,
                                 ]);
 
                                 if (! $local->latitude || ! $local->longitude) {
@@ -429,9 +429,15 @@ class LocalRegistrationResource extends Resource
                             }
 
                             $msg = "Se aprobaron {$aprobados} solicitud(es).";
-                            if ($omitidos)  $msg .= " {$omitidos} ignorada(s) por no estar pendientes.";
-                            if ($conflictos) $msg .= " {$conflictos} no se aprobaron porque ya existe un local con el mismo CUIT o email.";
-                            if ($mailFails) $msg .= " {$mailFails} email(s) no pudieron enviarse.";
+                            if ($omitidos) {
+                                $msg .= " {$omitidos} ignorada(s) por no estar pendientes.";
+                            }
+                            if ($conflictos) {
+                                $msg .= " {$conflictos} no se aprobaron porque ya existe un local con el mismo CUIT o email.";
+                            }
+                            if ($mailFails) {
+                                $msg .= " {$mailFails} email(s) no pudieron enviarse.";
+                            }
 
                             Notification::make()
                                 ->title($msg)
@@ -460,12 +466,13 @@ class LocalRegistrationResource extends Resource
                         ->deselectRecordsAfterCompletion()
                         ->action(function (\Illuminate\Database\Eloquent\Collection $records, array $data): void {
                             $rechazados = 0;
-                            $omitidos   = 0;
-                            $mailFails  = 0;
+                            $omitidos = 0;
+                            $mailFails = 0;
 
                             foreach ($records as $record) {
                                 if ($record->status !== LocalRegistrationStatus::PENDING) {
                                     $omitidos++;
+
                                     continue;
                                 }
 
@@ -484,8 +491,12 @@ class LocalRegistrationResource extends Resource
                             }
 
                             $msg = "Se rechazaron {$rechazados} solicitud(es).";
-                            if ($omitidos)  $msg .= " {$omitidos} ignorada(s) por no estar pendientes.";
-                            if ($mailFails) $msg .= " {$mailFails} email(s) no pudieron enviarse.";
+                            if ($omitidos) {
+                                $msg .= " {$omitidos} ignorada(s) por no estar pendientes.";
+                            }
+                            if ($mailFails) {
+                                $msg .= " {$mailFails} email(s) no pudieron enviarse.";
+                            }
 
                             Notification::make()
                                 ->title($msg)
@@ -508,7 +519,7 @@ class LocalRegistrationResource extends Resource
     {
         return [
             'index' => Pages\ListLocalRegistrations::route('/'),
-            'view'  => Pages\ViewLocalRegistration::route('/{record}'),
+            'view' => Pages\ViewLocalRegistration::route('/{record}'),
         ];
     }
 
@@ -520,36 +531,10 @@ class LocalRegistrationResource extends Resource
      */
     private static function geocodeLocal(Local $local, ?string $direccion, ?string $localidad): void
     {
-        $key = config('services.google.maps_api_key');
+        $coords = app(\App\Services\Geo\GoogleGeocoder::class)->geocode($direccion, $localidad);
 
-        if (! $key || ! $direccion) {
-            return;
-        }
-
-        $address = implode(', ', array_filter([
-            $direccion,
-            $localidad,
-            'Buenos Aires',
-            'Argentina',
-        ]));
-
-        try {
-            $response = Http::timeout(8)->get('https://maps.googleapis.com/maps/api/geocode/json', [
-                'address' => $address,
-                'key'     => $key,
-            ]);
-
-            $data = $response->json();
-
-            if (($data['status'] ?? '') === 'OK' && ! empty($data['results'])) {
-                $loc = $data['results'][0]['geometry']['location'];
-                $local->update([
-                    'latitude'  => $loc['lat'],
-                    'longitude' => $loc['lng'],
-                ]);
-            }
-        } catch (\Exception) {
-            // Falla silenciosamente; el admin puede cargar las coords manualmente
+        if ($coords) {
+            $local->update(['latitude' => $coords['lat'], 'longitude' => $coords['lng']]);
         }
     }
 }

@@ -343,11 +343,30 @@
                         <input type="text" id="f-nombre-local" name="nombre_local" placeholder="Nombre de tu local o negocio" maxlength="200">
                         <span class="field-error" id="error-nombre_local"></span>
                     </div>
+                    {{-- CU015: la dirección se elige en un buscador (Google Places) y se confirma en un mapa; sin coordenadas a mano --}}
+                    <div class="form-group direccion-group">
+                        <label for="f-direccion">Dirección del local (CABA) <span class="required">*</span></label>
+                        <input type="text" id="f-direccion" name="direccion" placeholder="Empezá a escribir: Av. Corrientes 1234" maxlength="300" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="direccion-sugerencias">
+                        <ul class="direccion-sugerencias hidden" id="direccion-sugerencias" role="listbox"></ul>
+                        <span class="field-hint" id="direccion-hint">Elegí tu dirección de la lista para ubicar el local en el mapa.</span>
+                        <span class="field-error" id="error-direccion"></span>
+                        <input type="hidden" id="f-latitude" name="latitude">
+                        <input type="hidden" id="f-longitude" name="longitude">
+                    </div>
+                    <div class="direccion-mapa hidden" id="direccion-mapa-wrap">
+                        <div id="direccion-mapa" class="direccion-mapa-canvas" aria-label="Ubicación del local en el mapa"></div>
+                        <p class="field-hint">📍 Si el pin no quedó justo en tu local, arrastralo.</p>
+                    </div>
                     <div class="form-row">
                         <div class="form-group">
-                            <label for="f-direccion">Dirección <span class="required">*</span></label>
-                            <input type="text" id="f-direccion" name="direccion" placeholder="Ej: Av. Corrientes 1234, CABA" maxlength="300">
-                            <span class="field-error" id="error-direccion"></span>
+                            <label for="f-localidad">Barrio <span class="required">*</span></label>
+                            <select id="f-localidad" name="localidad">
+                                <option value="">Seleccioná tu barrio</option>
+                                @foreach (\App\Support\BarriosCaba::all() as $barrio)
+                                <option value="{{ $barrio }}">{{ $barrio }}</option>
+                                @endforeach
+                            </select>
+                            <span class="field-error" id="error-localidad"></span>
                         </div>
                         <div class="form-group">
                             <label for="f-cuit">CUIT <span class="required">*</span></label>
@@ -367,44 +386,16 @@
                             <span class="field-error" id="error-telefono"></span>
                         </div>
                     </div>
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label for="f-instagram">Instagram</label>
-                            <input type="text" id="f-instagram" name="instagram" placeholder="@tulocal" maxlength="100">
-                            <span class="field-error" id="error-instagram"></span>
-                        </div>
-                        <div class="form-group">
-                            <label for="f-localidad">Localidad (CABA) <span class="required">*</span></label>
-                            <select id="f-localidad" name="localidad">
-                                <option value="">Seleccioná tu barrio</option>
-                                @foreach (\App\Support\BarriosCaba::all() as $barrio)
-                                <option value="{{ $barrio }}">{{ $barrio }}</option>
-                                @endforeach
-                            </select>
-                            <span class="field-error" id="error-localidad"></span>
-                        </div>
+                    <div class="form-group">
+                        <label for="f-instagram">Instagram</label>
+                        <input type="text" id="f-instagram" name="instagram" placeholder="@tulocal" maxlength="100">
+                        <span class="field-error" id="error-instagram"></span>
                     </div>
 
                     <div class="form-group">
                         <label for="f-descripcion">Descripción</label>
                         <textarea id="f-descripcion" name="descripcion" placeholder="Contanos sobre tu local, los servicios que ofrecés o cualquier consulta..." rows="4" maxlength="1000"></textarea>
                         <span class="field-error" id="error-descripcion"></span>
-                    </div>
-
-                    <div class="form-info-box">
-                        <strong>📍 Coordenadas GPS</strong> — opcionales, pero recomendadas. Permiten que los clientes encuentren tu local fácilmente en el mapa. Podés obtenerlas haciendo clic derecho sobre tu local en <a href="https://maps.google.com" target="_blank" rel="noopener">Google Maps</a>.
-                    </div>
-                    <div class="form-row coord-fields">
-                        <div class="form-group">
-                            <label for="f-latitude">Latitud</label>
-                            <input type="number" id="f-latitude" name="latitude" placeholder="-34.6037" step="0.0000001" min="-90" max="90">
-                            <span class="field-error" id="error-latitude"></span>
-                        </div>
-                        <div class="form-group">
-                            <label for="f-longitude">Longitud</label>
-                            <input type="number" id="f-longitude" name="longitude" placeholder="-58.3816" step="0.0000001" min="-180" max="180">
-                            <span class="field-error" id="error-longitude"></span>
-                        </div>
                     </div>
 
                     <div class="form-footer">
@@ -478,6 +469,7 @@
 
         function resetModal() {
             document.getElementById('form-registrar').reset();
+            if (window.resetUbicacion) window.resetUbicacion();
             document.getElementById('form-registrar').classList.remove('hidden');
             document.getElementById('registro-success').classList.add('hidden');
             clearErrors();
@@ -589,26 +581,6 @@
                 valid = false;
             }
 
-            const latEl = document.getElementById('f-latitude');
-            if (latEl.value !== '') {
-                const lat = parseFloat(latEl.value);
-                if (isNaN(lat) || lat < -90 || lat > 90) {
-                    document.getElementById('error-latitude').textContent = 'Ingresá una latitud válida (entre -90 y 90).';
-                    latEl.classList.add('input-error');
-                    valid = false;
-                }
-            }
-
-            const lngEl = document.getElementById('f-longitude');
-            if (lngEl.value !== '') {
-                const lng = parseFloat(lngEl.value);
-                if (isNaN(lng) || lng < -180 || lng > 180) {
-                    document.getElementById('error-longitude').textContent = 'Ingresá una longitud válida (entre -180 y 180).';
-                    lngEl.classList.add('input-error');
-                    valid = false;
-                }
-            }
-
             return valid;
         }
 
@@ -642,6 +614,172 @@
             observer.observe(el);
         });
     </script>
+
+    {{-- CU015: buscador de direcciones (Google Places, API nueva) + mapa con pin arrastrable.
+         Sin GOOGLE_MAPS_BROWSER_KEY el campo queda como texto y el backend geocodifica la dirección. --}}
+    <script>
+        (function () {
+            const BARRIOS = @json(\App\Support\BarriosCaba::all());
+            const CABA = { south: {{ \App\Services\Geo\CabaBounds::SOUTH }}, north: {{ \App\Services\Geo\CabaBounds::NORTH }}, west: {{ \App\Services\Geo\CabaBounds::WEST }}, east: {{ \App\Services\Geo\CabaBounds::EAST }} };
+
+            const input = document.getElementById('f-direccion');
+            const list = document.getElementById('direccion-sugerencias');
+            const hint = document.getElementById('direccion-hint');
+            const error = document.getElementById('error-direccion');
+            const lat = document.getElementById('f-latitude');
+            const lng = document.getElementById('f-longitude');
+            const barrio = document.getElementById('f-localidad');
+            const mapWrap = document.getElementById('direccion-mapa-wrap');
+
+            const sinTildes = (t) => (t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+            const enCaba = (la, ln) => la >= CABA.south && la <= CABA.north && ln >= CABA.west && ln <= CABA.east;
+
+            function setCoords(la, ln) { lat.value = la.toFixed(7); lng.value = ln.toFixed(7); }
+            function clearCoords() { lat.value = ''; lng.value = ''; mapWrap.classList.add('hidden'); }
+
+            // Si edita la dirección a mano después de elegirla, las coordenadas ya no valen:
+            // se borran y el backend la geocodifica al enviar.
+            input.addEventListener('input', clearCoords);
+            window.resetUbicacion = () => { clearCoords(); closeList(); };
+
+            function closeList() { list.classList.add('hidden'); list.innerHTML = ''; input.setAttribute('aria-expanded', 'false'); }
+
+            window.initUbicacion = async function () {
+                let places, mapsLib, markerLib;
+                try {
+                    [places, mapsLib, markerLib] = await Promise.all([
+                        google.maps.importLibrary('places'),
+                        google.maps.importLibrary('maps'),
+                        google.maps.importLibrary('marker'),
+                    ]);
+                } catch (e) {
+                    console.warn('Google Maps no disponible; la dirección se ubica al enviar.', e);
+                    return;
+                }
+
+                let session = new places.AutocompleteSessionToken();
+                let map = null, marker = null, timer = null, current = [], active = -1;
+
+                function showMap(la, ln) {
+                    mapWrap.classList.remove('hidden');
+                    const pos = { lat: la, lng: ln };
+                    if (!map) {
+                        map = new mapsLib.Map(document.getElementById('direccion-mapa'), {
+                            center: pos, zoom: 17, mapId: 'DEMO_MAP_ID',
+                            streetViewControl: false, mapTypeControl: false, fullscreenControl: false,
+                        });
+                        marker = new markerLib.AdvancedMarkerElement({ map, position: pos, gmpDraggable: true, title: 'Tu local' });
+                        marker.addListener('dragend', () => {
+                            const p = marker.position;
+                            const la2 = typeof p.lat === 'function' ? p.lat() : p.lat;
+                            const ln2 = typeof p.lng === 'function' ? p.lng() : p.lng;
+                            if (!enCaba(la2, ln2)) {
+                                error.textContent = 'El pin tiene que quedar dentro de CABA.';
+                                marker.position = { lat: parseFloat(lat.value), lng: parseFloat(lng.value) };
+                                return;
+                            }
+                            error.textContent = '';
+                            setCoords(la2, ln2);
+                        });
+                    } else {
+                        map.setCenter(pos);
+                        marker.position = pos;
+                    }
+                }
+
+                function render() {
+                    list.innerHTML = '';
+                    current.forEach((s, i) => {
+                        const p = s.placePrediction;
+                        const li = document.createElement('li');
+                        li.setAttribute('role', 'option');
+                        li.id = 'direccion-op-' + i;
+                        li.className = i === active ? 'active' : '';
+                        const main = document.createElement('strong');
+                        main.textContent = p.mainText ? p.mainText.toString() : p.text.toString();
+                        const sec = document.createElement('span');
+                        sec.textContent = p.secondaryText ? p.secondaryText.toString() : '';
+                        li.append(main, sec);
+                        li.addEventListener('mousedown', (ev) => { ev.preventDefault(); choose(i); });
+                        list.appendChild(li);
+                    });
+                    const open = current.length > 0;
+                    list.classList.toggle('hidden', !open);
+                    input.setAttribute('aria-expanded', open ? 'true' : 'false');
+                    if (active >= 0) input.setAttribute('aria-activedescendant', 'direccion-op-' + active);
+                }
+
+                async function search(text) {
+                    try {
+                        const { suggestions } = await places.AutocompleteSuggestion.fetchAutocompleteSuggestions({
+                            input: text,
+                            sessionToken: session,
+                            includedRegionCodes: ['ar'],
+                            locationRestriction: CABA,
+                            language: 'es',
+                        });
+                        current = suggestions.filter((s) => s.placePrediction).slice(0, 5);
+                    } catch (e) {
+                        console.warn('Places: sin sugerencias', e);
+                        current = [];
+                    }
+                    active = -1;
+                    render();
+                }
+
+                async function choose(i) {
+                    const prediction = current[i] && current[i].placePrediction;
+                    closeList();
+                    if (!prediction) return;
+
+                    const place = prediction.toPlace();
+                    await place.fetchFields({ fields: ['formattedAddress', 'location', 'addressComponents'] });
+                    session = new places.AutocompleteSessionToken(); // la sesión termina al elegir
+
+                    const comp = (type) => (place.addressComponents || []).find((c) => c.types.includes(type));
+                    const calle = comp('route'), altura = comp('street_number');
+                    const la = place.location.lat(), ln = place.location.lng();
+
+                    if (!enCaba(la, ln)) {
+                        clearCoords();
+                        error.textContent = 'La dirección tiene que estar en CABA.';
+                        return;
+                    }
+
+                    input.value = calle ? (calle.longText + (altura ? ' ' + altura.longText : '')) : (place.formattedAddress || '').split(',')[0];
+                    error.textContent = altura ? '' : 'Agregá la altura de la calle (por ejemplo: Av. Corrientes 1234).';
+                    input.classList.toggle('input-error', !altura);
+                    setCoords(la, ln);
+                    showMap(la, ln);
+
+                    // Barrio: Google lo da como sublocality o neighborhood; se elige solo si es uno de los 48.
+                    const candidato = [comp('sublocality_level_1'), comp('sublocality'), comp('neighborhood')]
+                        .filter(Boolean).map((c) => sinTildes(c.longText));
+                    const match = BARRIOS.find((b) => candidato.includes(sinTildes(b)));
+                    if (match) { barrio.value = match; document.getElementById('error-localidad').textContent = ''; }
+                    hint.textContent = match ? 'Listo. Revisá el pin en el mapa y el barrio.' : 'Listo. Revisá el pin en el mapa y elegí el barrio.';
+                }
+
+                input.addEventListener('input', () => {
+                    clearTimeout(timer);
+                    const text = input.value.trim();
+                    if (text.length < 3) { closeList(); return; }
+                    timer = setTimeout(() => search(text), 250);
+                });
+                input.addEventListener('keydown', (e) => {
+                    if (list.classList.contains('hidden')) return;
+                    if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(active + 1, current.length - 1); render(); }
+                    else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(active - 1, 0); render(); }
+                    else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); choose(active); }
+                    else if (e.key === 'Escape') { closeList(); }
+                });
+                input.addEventListener('blur', () => setTimeout(closeList, 150));
+            };
+        })();
+    </script>
+    @if (config('services.google.maps_browser_key'))
+    <script async src="https://maps.googleapis.com/maps/api/js?key={{ urlencode(config('services.google.maps_browser_key')) }}&loading=async&language=es&region=AR&callback=initUbicacion"></script>
+    @endif
 </body>
 
 </html>

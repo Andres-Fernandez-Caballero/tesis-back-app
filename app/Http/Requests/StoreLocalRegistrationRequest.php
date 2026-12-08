@@ -57,8 +57,24 @@ class StoreLocalRegistrationRequest extends FormRequest
             'telefono' => 'required|string|max:20',
             'descripcion' => 'nullable|string|max:1000',
             'localidad' => ['required', 'string', \Illuminate\Validation\Rule::in(\App\Support\BarriosCaba::all())],
-            'latitude' => 'nullable|numeric|between:-90,90',
-            'longitude' => 'nullable|numeric|between:-180,180',
+            'latitude' => 'nullable|numeric|between:-90,90|required_with:longitude',
+            'longitude' => 'nullable|numeric|between:-180,180|required_with:latitude',
+        ];
+    }
+
+    /** CU015: la ubicación elegida en el buscador tiene que estar en CABA. */
+    public function after(): array
+    {
+        return [
+            function (\Illuminate\Validation\Validator $validator) {
+                $lat = $this->input('latitude');
+                $lng = $this->input('longitude');
+
+                if (is_numeric($lat) && is_numeric($lng) && $validator->errors()->isEmpty()
+                    && ! \App\Services\Geo\CabaBounds::contains((float) $lat, (float) $lng)) {
+                    $validator->errors()->add('direccion', 'La dirección tiene que estar en CABA.');
+                }
+            },
         ];
     }
 
@@ -66,6 +82,8 @@ class StoreLocalRegistrationRequest extends FormRequest
     {
         return [
             'cuit.required' => 'El CUIT es requerido.',
+            'latitude.required_with' => 'Falta la latitud de la ubicación.',
+            'longitude.required_with' => 'Falta la longitud de la ubicación.',
             'cuit.regex' => 'El CUIT tiene que tener 11 dígitos (por ejemplo, 30-71234567-8).',
             'localidad.in' => 'Elegí un barrio de CABA: por ahora BodyFix funciona solo en la Ciudad.',
             'email.required' => 'El correo electrónico es requerido.',

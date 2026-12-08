@@ -53,8 +53,6 @@ class LocalConfiguracion extends Page implements HasForms
             'descripcion',
             'instagram',
             'localidad',
-            'latitude',
-            'longitude',
             'image',
             'slot_duration_minutes',
         ]) : []);
@@ -123,26 +121,27 @@ class LocalConfiguracion extends Page implements HasForms
                             ->columnSpanFull(),
                     ]),
 
+                // CU013/CU015: la ubicación se calcula sola desde la dirección y el barrio (sin coordenadas a mano).
                 Forms\Components\Section::make('Ubicación en el mapa')
-                    ->description('Ingresá las coordenadas para que los clientes puedan encontrarte más fácilmente.')
-                    ->columns(2)
+                    ->description('Se actualiza sola cuando cambiás la dirección o el barrio y guardás.')
                     ->schema([
-                        Forms\Components\Placeholder::make('coords_hint')
+                        Forms\Components\Placeholder::make('mapa')
                             ->label('')
-                            ->content('Podés obtener las coordenadas desde Google Maps haciendo clic derecho sobre la ubicación de tu local.')
-                            ->columnSpanFull(),
+                            ->content(function () {
+                                $local = auth()->user()?->local;
 
-                        Forms\Components\TextInput::make('latitude')
-                            ->label('Latitud')
-                            ->numeric()
-                            ->placeholder('-34.6037')
-                            ->rules(['nullable', 'numeric', 'between:-90,90']),
+                                if (! $local?->latitude || ! $local?->longitude) {
+                                    return 'Todavía no pudimos ubicar tu local en el mapa. Revisá que la dirección tenga calle y altura, y el barrio.';
+                                }
 
-                        Forms\Components\TextInput::make('longitude')
-                            ->label('Longitud')
-                            ->numeric()
-                            ->placeholder('-58.3816')
-                            ->rules(['nullable', 'numeric', 'between:-180,180']),
+                                $q = urlencode($local->latitude.','.$local->longitude);
+
+                                return new \Illuminate\Support\HtmlString(
+                                    '<iframe title="Ubicación del local" src="https://www.google.com/maps?q='.$q.'&z=16&output=embed" '
+                                    .'style="width:100%;height:260px;border:0;border-radius:12px" loading="lazy"></iframe>'
+                                    .'<p style="margin-top:.5rem;font-size:.85rem;color:#6b7280">Así ven los clientes tu local en el mapa de la app. Si el punto no coincide, revisá la dirección.</p>'
+                                );
+                            }),
                     ]),
 
                 Forms\Components\Section::make('Configuración de turnos')
@@ -174,7 +173,29 @@ class LocalConfiguracion extends Page implements HasForms
             return;
         }
 
-        $local->update($this->form->getState());
+        $state = $this->form->getState();
+        $local->fill($state);
+
+        // Si cambió la dirección o el barrio, se vuelve a ubicar en el mapa. Si Google no la
+        // encuentra, se borran las coordenadas viejas (eran de otra dirección).
+        $ubicado = true;
+        if ($local->isDirty(['direccion', 'localidad']) || ! $local->latitude) {
+            $coords = app(\App\Services\Geo\GoogleGeocoder::class)->geocode($local->direccion, $local->localidad);
+            $local->latitude = $coords['lat'] ?? null;
+            $local->longitude = $coords['lng'] ?? null;
+            $ubicado = $coords !== null;
+        }
+
+        $local->save();
+
+        if (! $ubicado) {
+            Notification::make()->warning()
+                ->title('Guardado, pero no pudimos ubicar la dirección en el mapa')
+                ->body('Revisá que tenga calle y altura (por ejemplo: Av. Corrientes 1234) y el barrio correcto.')
+                ->send();
+
+            return;
+        }
 
         Notification::make()->success()->title('Cambios guardados correctamente')->send();
     }

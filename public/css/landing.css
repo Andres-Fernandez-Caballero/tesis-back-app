@@ -1052,8 +1052,62 @@ body {
     font-weight: 600;
 }
 
-.coord-fields {
-    margin-top: 0.25rem;
+.field-hint {
+    color: #777;
+    font-size: 0.8rem;
+    margin-top: 0.3rem;
+}
+
+/* Buscador de direcciones (CU015) */
+.direccion-group {
+    position: relative;
+}
+
+.direccion-sugerencias {
+    position: absolute;
+    top: 4.6rem;
+    left: 0;
+    right: 0;
+    z-index: 20;
+    list-style: none;
+    margin: 0;
+    padding: 0.35rem;
+    background: white;
+    border: 2px solid #e8e8e8;
+    border-radius: 12px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.12);
+}
+
+.direccion-sugerencias li {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.9rem;
+    color: #333;
+}
+
+.direccion-sugerencias li span {
+    font-size: 0.78rem;
+    color: #888;
+}
+
+.direccion-sugerencias li:hover,
+.direccion-sugerencias li.active {
+    background: rgba(255, 140, 0, 0.1);
+}
+
+.direccion-mapa {
+    margin: -0.25rem 0 1rem;
+}
+
+.direccion-mapa-canvas {
+    height: 220px;
+    border-radius: 12px;
+    border: 2px solid #e8e8e8;
+    overflow: hidden;
 }
 
 .form-footer {
