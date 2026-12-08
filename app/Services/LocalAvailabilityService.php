@@ -46,16 +46,16 @@ class LocalAvailabilityService
 
                 if (! isset($merged[$day->date])) {
                     $merged[$day->date] = [
-                        'date'       => $day->date,
-                        'dayOfWeek'  => $day->dayOfWeek,
-                        'slots'      => [],
+                        'date' => $day->date,
+                        'dayOfWeek' => $day->dayOfWeek,
+                        'slots' => [],
                     ];
                 }
 
                 foreach ($day->slots as $slot) {
                     $merged[$day->date]['slots'][$slot->start] = [
                         'startTime' => $slot->start,
-                        'endTime'   => $slot->end,
+                        'endTime' => $slot->end,
                     ];
                 }
             }
@@ -65,10 +65,11 @@ class LocalAvailabilityService
 
         return array_values(array_map(function (array $day): array {
             ksort($day['slots']);
+
             return [
-                'date'      => $day['date'],
+                'date' => $day['date'],
                 'dayOfWeek' => $day['dayOfWeek'],
-                'slots'     => array_values($day['slots']),
+                'slots' => array_values($day['slots']),
             ];
         }, $merged));
     }
@@ -84,6 +85,11 @@ class LocalAvailabilityService
         ?int $especialidadId = null
     ): Collection {
         $carbonDate = Carbon::parse($date);
+
+        // CU008: un horario que ya empezó no tiene masajistas disponibles
+        if (Carbon::parse("{$date} {$startTime}")->lte(now())) {
+            return collect();
+        }
         $endTime = Carbon::createFromFormat('H:i', $startTime)
             ->addMinutes($local->slot_duration_minutes)
             ->format('H:i');
@@ -103,8 +109,7 @@ class LocalAvailabilityService
             // Weekly availability must cover the full slot window
             $hasWindow = $this->availabilityRepository
                 ->getWeeklyAvailability($masajista->id, $carbonDate->dayOfWeekIso)
-                ->contains(fn ($av) =>
-                    substr($av->start_time, 0, 5) <= $startTime &&
+                ->contains(fn ($av) => substr($av->start_time, 0, 5) <= $startTime &&
                     substr($av->end_time, 0, 5) >= $endTime
                 );
 

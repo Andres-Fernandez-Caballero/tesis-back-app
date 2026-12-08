@@ -86,7 +86,8 @@ class AvailabilityService
                     $availability->end_time,
                     $durationMinutes,
                     $bookings,
-                    $partialExceptions
+                    $partialExceptions,
+                    $date
                 )
             );
         }
@@ -108,7 +109,8 @@ class AvailabilityService
         string $endTime,
         int $durationMinutes,
         Collection $bookings,
-        Collection $exceptions
+        Collection $exceptions,
+        ?Carbon $date = null
     ): array {
         $slots = [];
 
@@ -120,10 +122,13 @@ class AvailabilityService
             $slotEnd = $cursor->copy()->addMinutes($durationMinutes);
 
             if (
+                // CU008: no se ofrecen horarios que ya empezaron (hoy a las 23 no aparece el de las 9)
+                ($date && $date->copy()->setTimeFrom($slotStart)->lte(now())) ||
                 $this->overlaps($slotStart, $slotEnd, $bookings) ||
                 $this->overlaps($slotStart, $slotEnd, $exceptions)
             ) {
                 $cursor->addMinutes($durationMinutes);
+
                 continue;
             }
 
@@ -144,7 +149,7 @@ class AvailabilityService
         Collection $ranges
     ): bool {
         foreach ($ranges as $range) {
-            if (!$range->start_time || !$range->end_time) {
+            if (! $range->start_time || ! $range->end_time) {
                 continue;
             }
 

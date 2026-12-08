@@ -5,22 +5,20 @@ namespace App\Http\Controllers\Api;
 use App\Enums\LocalStatus;
 use App\Enums\TransactionStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Resources\BookingResource;
 use App\Http\Resources\EspecialidadResource;
 use App\Http\Resources\LocalResource;
 use App\Http\Resources\MasistaResource;
-use App\Http\Resources\BookingResource;
 use App\Models\Local;
 use App\Models\Therapists\Booking;
 use App\Models\Therapists\States\Booking\BookingConfirmed;
 use App\Models\Therapists\States\Booking\BookingPending;
 use App\Models\Therapists\States\Booking\BookingPendingPayment;
 use App\Services\LocalAvailabilityService;
-use App\Services\MercadoPagoService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 
 class LocalController extends Controller
 {
@@ -89,15 +87,22 @@ class LocalController extends Controller
 
         $data = $request->validate([
             // El masajista y la especialidad tienen que ser de ESTE local (y el masajista estar activo)
-            'masajista_id'    => ['required', 'integer', \Illuminate\Validation\Rule::exists('therapists', 'id')
+            'masajista_id' => ['required', 'integer', \Illuminate\Validation\Rule::exists('therapists', 'id')
                 ->where('local_id', $local->id)->where('activo', true)],
             // Especialidad obligatoria: todo turno requiere especialidad con precio
             'especialidad_id' => ['required', 'integer', \Illuminate\Validation\Rule::exists('especialidades', 'id')
                 ->where('local_id', $local->id)],
-            'date'            => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
-            'start_time'      => ['required', 'date_format:H:i'],
-            'notes'           => ['nullable', 'string', 'max:1000'],
+            'date' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
+            'start_time' => ['required', 'date_format:H:i'],
+            'notes' => ['nullable', 'string', 'max:1000'],
         ]);
+
+        // CU008 flujo alternativo: el horario elegido ya pasó (o ya empezó)
+        if (Carbon::parse("{$data['date']} {$data['start_time']}")->lte(now())) {
+            return response()->json([
+                'message' => 'Ese horario ya pasó. Elegí uno más adelante.',
+            ], 422);
+        }
 
         $endTime = Carbon::createFromFormat('H:i', $data['start_time'])
             ->addMinutes($local->slot_duration_minutes)
@@ -105,7 +110,7 @@ class LocalController extends Controller
 
         // Snapshot del precio al momento de la reserva
         $especialidad = \App\Models\Especialidad::find($data['especialidad_id']);
-        $price        = $especialidad?->price;
+        $price = $especialidad?->price;
 
         if ($price === null) {
             return response()->json([
@@ -161,33 +166,33 @@ class LocalController extends Controller
             }
 
             $booking = Booking::create([
-                'therapist_id'    => $data['masajista_id'],
-                'local_id'        => $local->id,
+                'therapist_id' => $data['masajista_id'],
+                'local_id' => $local->id,
                 'especialidad_id' => $data['especialidad_id'],
-                'user_id'         => $request->user()->id,
-                'date'            => $data['date'],
-                'start_time'      => $data['start_time'],
-                'end_time'        => $endTime,
-                'price'           => $price,
-                'notes'           => $data['notes'] ?? null,
+                'user_id' => $request->user()->id,
+                'date' => $data['date'],
+                'start_time' => $data['start_time'],
+                'end_time' => $endTime,
+                'price' => $price,
+                'notes' => $data['notes'] ?? null,
                 // Siempre pending_payment — queda confirmed al aprobarse el pago
-                'state'           => BookingPendingPayment::$name,
+                'state' => BookingPendingPayment::$name,
             ]);
 
             $booking->load('therapist.user', 'especialidad');
 
             // Crear la transacción vinculada a la reserva
             $booking->transaction()->create([
-                'client_id'    => $request->user()->id,
+                'client_id' => $request->user()->id,
                 'therapist_id' => $booking->therapist->user?->id,
-                'amount'       => $price,
-                'currency'     => 'ARS',
-                'status'       => TransactionStatus::PENDING,
-                'description'  => 'Monto — ' . ($especialidad->nombre ?? 'BodyFix'),
+                'amount' => $price,
+                'currency' => 'ARS',
+                'status' => TransactionStatus::PENDING,
+                'description' => 'Monto — '.($especialidad->nombre ?? 'BodyFix'),
             ]);
 
             return response()->json([
-                'data'    => BookingResource::make($booking),
+                'data' => BookingResource::make($booking),
             ], 201);
         });
     }
