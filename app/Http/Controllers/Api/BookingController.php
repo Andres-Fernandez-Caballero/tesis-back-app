@@ -79,7 +79,12 @@ class BookingController extends Controller
     {
         abort_unless($booking->user_id === $request->user()->id, 403, 'Esta reserva no te pertenece.');
 
-        if ($booking->getRawOriginal('state') === BookingPendingPayment::$name
+        // Fase 4 (revisión #4): también se busca en MP si el cron canceló el turno por falta
+        // de pago hace poco: el cliente pudo pagar tarde y el webhook no llegar.
+        $buscarPagoEnMp = $booking->getRawOriginal('state') === BookingPendingPayment::$name
+            || ($booking->isReactivableByLatePayment() && $booking->updated_at?->gt(now()->subDay()));
+
+        if ($buscarPagoEnMp
             && Cache::add("mp-payment-sync:booking:{$booking->id}", true, self::PAYMENT_SYNC_INTERVAL)) {
             try {
                 $results = $handler->syncBookingPayments($booking);
@@ -96,9 +101,21 @@ class BookingController extends Controller
             $booking->refresh();
         }
 
+        // Fase 4 (revisión #7): "refunded" si el turno se canceló y el pago se devolvió (o se está devolviendo).
+        $devuelto = $booking->state instanceof \App\Models\Therapists\States\Booking\BookingCancelled
+            && $booking->transaction?->payments()->whereIn('payment_status', [
+                \App\Enums\PaymentStatus::REFUND_PENDING,
+                \App\Enums\PaymentStatus::REFUNDED,
+                \App\Enums\PaymentStatus::PARTIALLY_REFUNDED,
+            ])->exists();
+
         return response()->json([
             'state' => $booking->getRawOriginal('state'),
-            'payment_status' => $booking->transaction?->hasApprovedPayment() ? 'approved' : 'pending',
+            'payment_status' => match (true) {
+                (bool) $booking->transaction?->hasApprovedPayment() => 'approved',
+                $devuelto => 'refunded',
+                default => 'pending',
+            },
         ]);
     }
 

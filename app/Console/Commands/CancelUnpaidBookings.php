@@ -13,6 +13,9 @@ use Illuminate\Support\Facades\DB;
 
 class CancelUnpaidBookings extends Command
 {
+    /** Minutos que tiene el cliente para pagar antes de que se cancele la reserva (y venza el checkout). */
+    public const UNPAID_MINUTES = 8;
+
     protected $signature = 'bookings:cancel-unpaid
                             {--dry-run : Muestra cuántos turnos se cancelarían sin aplicar cambios}';
 
@@ -20,7 +23,7 @@ class CancelUnpaidBookings extends Command
 
     public function handle(): int
     {
-        $cutoff = Carbon::now()->subMinutes(8);
+        $cutoff = Carbon::now()->subMinutes(self::UNPAID_MINUTES);
 
         $query = Booking::query()
             ->where('state', BookingPendingPayment::$name)
@@ -30,16 +33,18 @@ class CancelUnpaidBookings extends Command
 
         if ($total === 0) {
             $this->info('✓ No hay reservas sin pagar vencidas.');
+
             return self::SUCCESS;
         }
 
         if ($this->option('dry-run')) {
             $this->comment("[DRY-RUN] Se cancelarían {$total} reserva(s) sin pagar. Ejecutá sin --dry-run para aplicar.");
+
             return self::SUCCESS;
         }
 
         $cancelled = 0;
-        $failed    = 0;
+        $failed = 0;
 
         $query->chunkById(50, function ($bookings) use ($cutoff, &$cancelled, &$failed) {
             foreach ($bookings as $booking) {
@@ -72,7 +77,7 @@ class CancelUnpaidBookings extends Command
 
                     $booking->user?->notify(new UserNotification(
                         title: 'Reserva cancelada',
-                        body:  'Tu reserva fue cancelada porque el pago no se completó dentro del tiempo límite.',
+                        body: 'Tu reserva fue cancelada porque el pago no se completó dentro del tiempo límite.',
                     ));
                     $cancelled++;
                 } catch (\Throwable $e) {

@@ -158,4 +158,32 @@ class EstadoDePagoConsultaMercadoPagoTest extends TestCase
             ->assertOk()
             ->assertJson(['payment_status' => 'pending']);
     }
+
+    /**
+     * Fase 4 (revisión #4): el cron canceló el turno por falta de pago a los 8 minutos,
+     * el cliente pagó a los 9 y el webhook no llegó. El polling igual tiene que encontrar
+     * el pago, para reactivar el turno (o devolver la plata), en vez de ignorarlo.
+     */
+    public function test_el_polling_encuentra_un_pago_tardio_de_un_turno_cancelado_por_falta_de_pago()
+    {
+        $this->booking->forceFill(['cancelled_by' => \App\Enums\BookingCancelledBy::SYSTEM])->save();
+        $this->booking->state->transitionTo(\App\Models\Therapists\States\Booking\BookingCancelled::class);
+        $this->pagoAprobadoEnMp(6100);
+
+        $this->getJson("/api/v1/bookings/{$this->booking->id}/payment-status")
+            ->assertOk()
+            ->assertJson(['state' => 'confirmed', 'payment_status' => 'approved']);
+    }
+
+    /** Fase 4 (revisión #7): si el pago se devolvió (turno cancelado), la app lo tiene que saber. */
+    public function test_informa_reembolsado_si_el_turno_se_cancelo_y_se_devolvio_el_pago()
+    {
+        $this->booking->transaction->payments()->update(['payment_status' => PaymentStatus::REFUNDED, 'external_id' => '6200']);
+        $this->booking->forceFill(['cancelled_by' => \App\Enums\BookingCancelledBy::LOCAL])->save();
+        $this->booking->state->transitionTo(\App\Models\Therapists\States\Booking\BookingCancelled::class);
+
+        $this->getJson("/api/v1/bookings/{$this->booking->id}/payment-status")
+            ->assertOk()
+            ->assertJson(['state' => 'cancelled', 'payment_status' => 'refunded']);
+    }
 }

@@ -83,6 +83,12 @@ class MercadoPagoService
             'external_reference' => MercadoPagoReference::forBooking($bookingId),
             'back_urls' => $backUrls,
             'auto_return' => 'approved',
+            // Fase 4 (revisión #4): el checkout vence cuando el cron cancela la reserva impaga,
+            // así nadie paga un turno que ya se liberó.
+            'expires' => true,
+            'expiration_date_to' => ($booking->created_at ?? now())->copy()
+                ->addMinutes(\App\Console\Commands\CancelUnpaidBookings::UNPAID_MINUTES)
+                ->format('Y-m-d\TH:i:s.vP'),
         ];
 
         Log::debug('MercadoPagoService: payload para crear preference', ['payload' => $payload]);

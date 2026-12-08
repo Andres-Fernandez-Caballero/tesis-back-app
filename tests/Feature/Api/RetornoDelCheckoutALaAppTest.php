@@ -123,6 +123,22 @@ class RetornoDelCheckoutALaAppTest extends TestCase
         }
     }
 
+    /** Fase 4 (revisión #4), CU009: el checkout vence cuando el cron cancela el turno impago. */
+    public function test_el_checkout_vence_junto_con_el_turno_impago(): void
+    {
+        config(['mercadopago.access_token' => 'APP_USR-123']);
+        $booking = $this->reservaPendienteDePago();
+        $payloads = new \ArrayObject;
+
+        $this->serviceCapturando($payloads)->createPreference($booking, 'native');
+
+        $this->assertTrue($payloads[0]['expires']);
+        $this->assertSame(
+            $booking->created_at->copy()->addMinutes(\App\Console\Commands\CancelUnpaidBookings::UNPAID_MINUTES)->format('Y-m-d\\TH:i:s.vP'),
+            $payloads[0]['expiration_date_to'],
+        );
+    }
+
     public function test_el_pago_guarda_la_url_de_retorno_de_la_app(): void
     {
         $booking = $this->reservaPendienteDePago();
