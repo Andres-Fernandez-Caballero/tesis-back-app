@@ -7,6 +7,7 @@ use App\Filament\Admin\Resources\ReembolsoResource\Pages;
 use App\Models\Payments\PaymentRefund;
 use App\Services\Bookings\BookingCancellationService;
 use App\Services\Bookings\RefundNotRetryableException;
+use Filament\Forms;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Tables;
@@ -56,7 +57,7 @@ class ReembolsoResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->with(['payment.transaction.booking.user', 'payment.transaction.booking.local']);
+        return parent::getEloquentQuery()->with(['payment.transaction.booking.user', 'payment.transaction.booking.local', 'resolvedBy']);
     }
 
     public static function table(Table $table): Table
@@ -80,7 +81,7 @@ class ReembolsoResource extends Resource
                 Tables\Columns\TextColumn::make('cancelled_by')
                     ->label('Canceló')
                     ->formatStateUsing(fn ($state) => $state?->label() ?? '—')
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('status')
                     ->label('Estado')
                     ->badge()
@@ -89,15 +90,18 @@ class ReembolsoResource extends Resource
                         PaymentRefund::STATUS_FAILED => 'Fallido',
                         default => 'En curso',
                     })
+                    ->description(fn (PaymentRefund $record) => $record->resolved_manually_at
+                        ? 'a mano · '.($record->resolvedBy?->name ?? 'admin') : null)
                     ->color(fn (string $state) => match ($state) {
                         PaymentRefund::STATUS_SUCCEEDED => 'success',
                         PaymentRefund::STATUS_FAILED => 'danger',
                         default => 'warning',
                     }),
                 Tables\Columns\TextColumn::make('error')
-                    ->label('Error de Mercado Pago')
-                    ->limit(35)
-                    ->tooltip(fn (PaymentRefund $record) => $record->error)
+                    ->label('Detalle')
+                    ->state(fn (PaymentRefund $record) => $record->manual_note ?? $record->error)
+                    ->limit(28)
+                    ->tooltip(fn (PaymentRefund $record) => $record->manual_note ?? $record->error)
                     ->placeholder('—'),
                 Tables\Columns\TextColumn::make('updated_at')
                     ->label('Último intento')
@@ -144,6 +148,37 @@ class ReembolsoResource extends Resource
                                 ->persistent()
                                 ->send();
                         }
+                    }),
+                Tables\Actions\Action::make('marcarDevuelto')
+                    ->label('Devuelto a mano')
+                    ->tooltip('Registrar que la plata se devolvió por fuera de BodyFix (actividad de Mercado Pago o transferencia)')
+                    ->icon('heroicon-o-check-circle')
+                    ->color('gray')
+                    ->visible(fn (PaymentRefund $record) => $record->status === PaymentRefund::STATUS_FAILED)
+                    ->modalHeading('Marcar como devuelto a mano')
+                    ->modalDescription(fn (PaymentRefund $record) => 'Usalo solo si ya le devolviste $'
+                        .number_format((float) $record->amount, 0, ',', '.')." ({$record->percentage}%) al cliente por fuera de BodyFix. "
+                        .'No se llama a Mercado Pago: el reembolso queda emitido y se le avisa al cliente.')
+                    ->form([
+                        Forms\Components\Textarea::make('nota')
+                            ->label('¿Cómo lo devolviste?')
+                            ->placeholder('Ej.: desde la actividad de Mercado Pago, o transferencia del 08/12')
+                            ->maxLength(500),
+                    ])
+                    ->modalSubmitActionLabel('Marcar como devuelto')
+                    ->action(function (PaymentRefund $record, array $data) {
+                        try {
+                            $result = app(BookingCancellationService::class)
+                                ->markRefundedManually($record, auth()->user(), $data['nota'] ?? null);
+                        } catch (RefundNotRetryableException $e) {
+                            Notification::make()->warning()->title($e->getMessage())->send();
+
+                            return;
+                        }
+
+                        Notification::make()->success()->title('Reembolso marcado como devuelto')
+                            ->body("Quedó registrado {$result->formattedAmount()} y se le avisó al cliente.")
+                            ->send();
                     }),
             ]);
     }

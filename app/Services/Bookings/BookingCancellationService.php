@@ -182,15 +182,7 @@ class BookingCancellationService
     public function retryRefund(PaymentRefund $refund): BookingCancellationResult
     {
         [$refund, $payment, $previousStatus] = DB::transaction(function () use ($refund) {
-            $locked = PaymentRefund::query()->whereKey($refund->getKey())->lockForUpdate()->firstOrFail();
-            $payment = Payment::query()->whereKey($locked->payment_id)->lockForUpdate()->firstOrFail();
-
-            // Fallido tras una cancelación → el pago quedó APPROVED; fallido por pago duplicado → REFUND_PENDING.
-            $previousStatus = $payment->payment_status;
-            if ($locked->status !== PaymentRefund::STATUS_FAILED
-                || ! in_array($previousStatus, [PaymentStatus::APPROVED, PaymentStatus::REFUND_PENDING], true)) {
-                throw RefundNotRetryableException::notFailed();
-            }
+            [$locked, $payment, $previousStatus] = $this->lockFailedRefund($refund);
 
             $locked->update(['status' => PaymentRefund::STATUS_PENDING, 'error' => null]);
             $payment->update(['payment_status' => PaymentStatus::REFUND_PENDING]);
@@ -217,15 +209,7 @@ class BookingCancellationService
                 return;
             }
 
-            $full = $percentage >= 100;
-            $payment->update(['payment_status' => $full ? PaymentStatus::REFUNDED : PaymentStatus::PARTIALLY_REFUNDED]);
-
-            // El pago duplicado no es el pago de la reserva: la transacción no cambia.
-            if (! $isDuplicate) {
-                $booking?->transaction?->update([
-                    'status' => $full ? TransactionStatus::REFUNDED : TransactionStatus::PARTIALLY_REFUNDED,
-                ]);
-            }
+            $this->markPaymentRefunded($payment, $percentage, $booking, $isDuplicate);
         });
 
         $result = new BookingCancellationResult(
@@ -246,15 +230,91 @@ class BookingCancellationService
             'refund_id' => $refund->id, 'payment_id' => $payment->id, 'booking_id' => $booking?->id, 'amount' => $amount,
         ]);
 
-        if ($booking) {
-            $booking->loadMissing('user');
-            $this->notifyMany([$booking->user], new UserNotification(
-                title: 'Reembolso emitido',
-                body: "Te devolvimos el {$percentage}% ({$result->formattedAmount()}) del turno del {$booking->displayDate()} por Mercado Pago; puede demorar unos días hábiles en verse reflejado.",
-            ));
-        }
+        $this->notifyRefundIssued($booking, $result);
 
         return $result;
+    }
+
+    /**
+     * CU009, flujo alternativo: Mercado Pago no permite el reembolso por API y
+     * el admin devolvió la plata por fuera (actividad de MP, transferencia).
+     * Se registra como emitido, con quién, cuándo y una nota; no se llama a MP.
+     *
+     * @throws RefundNotRetryableException si el reembolso no está fallido
+     */
+    public function markRefundedManually(PaymentRefund $refund, User $admin, ?string $note = null): BookingCancellationResult
+    {
+        [$refund, $payment, $booking] = DB::transaction(function () use ($refund, $admin, $note) {
+            [$locked, $payment, $previousStatus] = $this->lockFailedRefund($refund);
+            $booking = $payment->transaction?->booking;
+
+            $locked->update([
+                'status' => PaymentRefund::STATUS_SUCCEEDED,
+                'resolved_manually_at' => now(),
+                'resolved_by' => $admin->id,
+                'manual_note' => filled($note) ? trim($note) : null,
+            ]);
+            $this->markPaymentRefunded($payment, $locked->percentage, $booking, $previousStatus === PaymentStatus::REFUND_PENDING);
+
+            return [$locked, $payment, $booking];
+        });
+
+        $result = new BookingCancellationResult(BookingCancellationResult::REFUND_REFUNDED, $refund->percentage, (float) $refund->amount);
+
+        Log::info("Reembolso del {$refund->percentage}% registrado como devuelto a mano", [
+            'refund_id' => $refund->id, 'payment_id' => $payment->id, 'booking_id' => $booking?->id, 'admin_id' => $admin->id,
+        ]);
+
+        $this->notifyRefundIssued($booking, $result, manual: true);
+
+        return $result;
+    }
+
+    /**
+     * Bloquea el reembolso y su pago y verifica que esté fallido.
+     * Fallido tras una cancelación → el pago quedó APPROVED; por pago duplicado → REFUND_PENDING.
+     *
+     * @return array{0: PaymentRefund, 1: Payment, 2: PaymentStatus}
+     */
+    private function lockFailedRefund(PaymentRefund $refund): array
+    {
+        $locked = PaymentRefund::query()->whereKey($refund->getKey())->lockForUpdate()->firstOrFail();
+        $payment = Payment::query()->whereKey($locked->payment_id)->lockForUpdate()->firstOrFail();
+        $previousStatus = $payment->payment_status;
+
+        if ($locked->status !== PaymentRefund::STATUS_FAILED
+            || ! in_array($previousStatus, [PaymentStatus::APPROVED, PaymentStatus::REFUND_PENDING], true)) {
+            throw RefundNotRetryableException::notFailed();
+        }
+
+        return [$locked, $payment, $previousStatus];
+    }
+
+    private function markPaymentRefunded(Payment $payment, int $percentage, ?Booking $booking, bool $isDuplicate): void
+    {
+        $full = $percentage >= 100;
+        $payment->update(['payment_status' => $full ? PaymentStatus::REFUNDED : PaymentStatus::PARTIALLY_REFUNDED]);
+
+        // El pago duplicado no es el pago de la reserva: la transacción no cambia.
+        if (! $isDuplicate) {
+            $booking?->transaction?->update([
+                'status' => $full ? TransactionStatus::REFUNDED : TransactionStatus::PARTIALLY_REFUNDED,
+            ]);
+        }
+    }
+
+    private function notifyRefundIssued(?Booking $booking, BookingCancellationResult $result, bool $manual = false): void
+    {
+        if (! $booking) {
+            return;
+        }
+
+        $booking->loadMissing('user');
+        $this->notifyMany([$booking->user], new UserNotification(
+            title: 'Reembolso emitido',
+            body: "Te devolvimos el {$result->percentage}% ({$result->formattedAmount()}) del turno del {$booking->displayDate()}"
+                .($manual ? '. Si no lo ves reflejado en unos días hábiles, escribinos.' : ' por Mercado Pago; puede demorar unos días hábiles en verse reflejado.'),
+        ));
     }
 
     /**

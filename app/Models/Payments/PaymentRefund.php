@@ -23,13 +23,24 @@ class PaymentRefund extends Model
         'cancelled_by',
         'mp_refund_id',
         'error',
+        'resolved_manually_at',
+        'resolved_by',
+        'manual_note',
     ];
 
     protected $casts = [
         'amount' => 'decimal:2',
         'percentage' => 'integer',
         'cancelled_by' => BookingCancelledBy::class,
+        'resolved_manually_at' => 'datetime',
+        'resolved_by' => 'integer',
     ];
+
+    /** Admin que registró la devolución hecha a mano. */
+    public function resolvedBy(): BelongsTo
+    {
+        return $this->belongsTo(\App\Models\User::class, 'resolved_by');
+    }
 
     public function payment(): BelongsTo
     {
