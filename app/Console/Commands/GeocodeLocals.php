@@ -3,8 +3,8 @@
 namespace App\Console\Commands;
 
 use App\Models\Local;
+use App\Services\Geo\GoogleGeocoder;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Http;
 
 class GeocodeLocals extends Command
 {
@@ -20,6 +20,7 @@ class GeocodeLocals extends Command
 
         if (! $key) {
             $this->error('GOOGLE_MAPS_API_KEY no está configurada en .env');
+
             return self::FAILURE;
         }
 
@@ -31,57 +32,35 @@ class GeocodeLocals extends Command
 
         if ($locals->isEmpty()) {
             $this->info('✓ Todos los locales ya tienen coordenadas.');
+
             return self::SUCCESS;
         }
 
         $dryRun = $this->option('dry-run');
-        $label  = $dryRun ? ' [DRY-RUN]' : '';
+        $label = $dryRun ? ' [DRY-RUN]' : '';
 
         $this->info("Procesando {$locals->count()} local(es)...{$label}");
 
-        $bar  = $this->output->createProgressBar($locals->count());
+        $bar = $this->output->createProgressBar($locals->count());
         $bar->start();
-        $ok   = 0;
+        $ok = 0;
         $fail = 0;
 
         foreach ($locals as $local) {
-            $address = implode(', ', array_filter([
-                $local->direccion,
-                $local->localidad,
-                'Buenos Aires',
-                'Argentina',
-            ]));
+            // Mismo servicio que el registro: dirección + barrio de CABA, y descarta resultados fuera de CABA.
+            $coords = app(GoogleGeocoder::class)->geocode($local->direccion, $local->localidad);
 
-            try {
-                $response = Http::timeout(10)->get('https://maps.googleapis.com/maps/api/geocode/json', [
-                    'address' => $address,
-                    'key'     => $key,
-                ]);
-
-                $data = $response->json();
-
-                if (($data['status'] ?? '') === 'OK' && ! empty($data['results'])) {
-                    $loc = $data['results'][0]['geometry']['location'];
-
-                    if (! $dryRun) {
-                        $local->update([
-                            'latitude'  => $loc['lat'],
-                            'longitude' => $loc['lng'],
-                        ]);
-                    }
-
-                    $this->newLine();
-                    $this->line("  <fg=green>✓</> {$local->nombre_local}: {$loc['lat']}, {$loc['lng']}");
-                    $ok++;
-                } else {
-                    $status = $data['status'] ?? 'UNKNOWN';
-                    $this->newLine();
-                    $this->line("  <fg=yellow>✗</> {$local->nombre_local}: sin resultados (status: {$status})");
-                    $fail++;
+            if ($coords) {
+                if (! $dryRun) {
+                    $local->update(['latitude' => $coords['lat'], 'longitude' => $coords['lng']]);
                 }
-            } catch (\Exception $e) {
+
                 $this->newLine();
-                $this->line("  <fg=red>✗</> {$local->nombre_local}: {$e->getMessage()}");
+                $this->line("  <fg=green>✓</> {$local->nombre_local}: {$coords['lat']}, {$coords['lng']}");
+                $ok++;
+            } else {
+                $this->newLine();
+                $this->line("  <fg=yellow>✗</> {$local->nombre_local}: no se pudo ubicar en CABA");
                 $fail++;
             }
 
