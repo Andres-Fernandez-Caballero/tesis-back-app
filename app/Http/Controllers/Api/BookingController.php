@@ -292,8 +292,8 @@ class BookingController extends Controller
             $tieneConflicto = Booking::where('id', '!=', $locked->id)
                 ->where('therapist_id', $locked->therapist_id)
                 ->whereDate('date', $data['date'])
-                ->where('start_time', '<', $endTime)
-                ->where('end_time', '>', $data['start_time'])
+                ->where('start_time', '<', Booking::normalizeTime($endTime))
+                ->where('end_time', '>', Booking::normalizeTime($data['start_time']))
                 ->whereState('state', [BookingPendingPayment::class, BookingPending::class, BookingConfirmed::class])
                 ->exists();
 

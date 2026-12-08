@@ -127,15 +127,15 @@ class BookingRescheduleTest extends TestCase
         $response->assertJsonPath('data.rescheduleBlockedReason', 'sin_reprogramaciones');
         // Expone la fecha original (no la reprogramada) y el tope de 24hs desde esa fecha.
         $response->assertJsonPath('data.originalDate', '2026-12-10');
-        $response->assertJsonPath('data.originalStartTime', '10:00');
+        $response->assertJsonPath('data.originalStartTime', '10:00:00'); // HH:MM:SS, igual que MySQL
         $response->assertJsonPath('data.maxRescheduleAt', '2026-12-11T10:00:00-03:00');
 
         $booking->refresh();
-        $this->assertEquals('14:00', $booking->start_time);
+        $this->assertEquals('14:00:00', $booking->start_time);
         $this->assertEquals(1, $booking->reschedule_count);
         // La fecha/hora original no cambia aunque se reprograme.
         $this->assertEquals('2026-12-10', $booking->original_date);
-        $this->assertEquals('10:00', $booking->original_start_time);
+        $this->assertEquals('10:00:00', $booking->original_start_time);
     }
 
     public function test_no_se_puede_reprogramar_un_turno_no_confirmado()
@@ -205,7 +205,7 @@ class BookingRescheduleTest extends TestCase
         $response->assertJsonPath('message', 'Ya usaste tu reprogramación para este turno.');
         $response->assertJsonPath('reason', 'sin_reprogramaciones');
         $booking->refresh();
-        $this->assertEquals('14:00', $booking->start_time);
+        $this->assertEquals('14:00:00', $booking->start_time);
         $this->assertEquals(1, $booking->reschedule_count);
     }
 
@@ -235,7 +235,7 @@ class BookingRescheduleTest extends TestCase
 
         $response->assertStatus(422);
         $response->assertJsonPath('reason', 'sin_reprogramaciones');
-        $this->assertEquals('10:00', $booking->fresh()->start_time);
+        $this->assertEquals('10:00:00', $booking->fresh()->start_time);
     }
 
     public function test_permite_mas_reprogramaciones_si_se_sube_el_maximo_configurado()
@@ -270,7 +270,7 @@ class BookingRescheduleTest extends TestCase
         ]);
 
         $response->assertStatus(422);
-        $this->assertEquals('10:00', $booking->fresh()->start_time);
+        $this->assertEquals('10:00:00', $booking->fresh()->start_time);
     }
 
     public function test_el_limite_de_24hs_se_mide_desde_la_fecha_original_no_la_reprogramada()
@@ -295,7 +295,7 @@ class BookingRescheduleTest extends TestCase
 
         $response->assertStatus(422);
         $response->assertJsonPath('message', 'La nueva fecha no puede ser más de 24 horas posteriores a la fecha original del turno.');
-        $this->assertEquals('15:00', $booking->fresh()->start_time);
+        $this->assertEquals('15:00:00', $booking->fresh()->start_time);
     }
 
     public function test_no_se_puede_reprogramar_a_un_horario_ocupado_por_otro_turno()
@@ -423,7 +423,7 @@ class BookingRescheduleTest extends TestCase
             'start_time' => '15:00',
         ])->assertStatus(200);
 
-        $this->assertEquals('15:00', $booking->fresh()->start_time);
+        $this->assertEquals('15:00:00', $booking->fresh()->start_time);
     }
 
     /** CU003 / R4, borde: faltan exactamente 24 hs -> permitido. */
@@ -442,7 +442,7 @@ class BookingRescheduleTest extends TestCase
             'start_time' => '15:00',
         ])->assertStatus(200);
 
-        $this->assertEquals('15:00', $booking->fresh()->start_time);
+        $this->assertEquals('15:00:00', $booking->fresh()->start_time);
     }
 
     /** CU003 / R4, flujo alternativo: faltan 23 hs -> 422 con mensaje claro. */
@@ -466,7 +466,7 @@ class BookingRescheduleTest extends TestCase
         $response->assertStatus(422);
         $response->assertJsonPath('message', 'Solo podés reprogramar con al menos 24 hs de anticipación.');
         $response->assertJsonPath('reason', 'menos_de_24hs');
-        $this->assertEquals('10:00', $booking->fresh()->start_time);
+        $this->assertEquals('10:00:00', $booking->fresh()->start_time);
         $this->assertEquals(0, $booking->fresh()->reschedule_count);
     }
 

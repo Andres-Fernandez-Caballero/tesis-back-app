@@ -106,7 +106,7 @@ class LocalBookingTest extends TestCase
             1,
             Booking::where('therapist_id', $therapist->id)
                 ->whereDate('date', $payload['date'])
-                ->where('start_time', $payload['start_time'])
+                ->whereTime('start_time', '=', $payload['start_time'].':00')
                 ->count()
         );
     }
@@ -162,7 +162,7 @@ class LocalBookingTest extends TestCase
         // R4: default de la tabla settings = 1, todavía no se reprogramó ninguna vez.
         $response->assertJsonPath('data.remainingReschedules', 1);
         $response->assertJsonPath('data.originalDate', $date);
-        $response->assertJsonPath('data.originalStartTime', '10:00');
+        $response->assertJsonPath('data.originalStartTime', '10:00:00'); // HH:MM:SS, igual que MySQL
         $response->assertJsonPath('data.maxRescheduleAt', fn ($value) => str_starts_with($value, now()->addDay()->addHours(24)->toDateString()));
     }
 }

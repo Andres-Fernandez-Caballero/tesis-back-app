@@ -113,8 +113,8 @@ class LocalAvailabilityService
             // Reject if an active booking overlaps the slot
             return ! Booking::where('therapist_id', $masajista->id)
                 ->whereDate('date', $date)
-                ->where('start_time', '<', $endTime)
-                ->where('end_time', '>', $startTime)
+                ->where('start_time', '<', Booking::normalizeTime($endTime))
+                ->where('end_time', '>', Booking::normalizeTime($startTime))
                 ->whereState('state', [BookingPendingPayment::class, BookingPending::class, BookingConfirmed::class])
                 ->exists();
         })->values();

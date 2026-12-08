@@ -41,6 +41,34 @@ class Booking extends Model
 
     protected $guarded = [];
 
+    /**
+     * Fase 4 (revisión #12): las horas se guardan y comparan siempre como HH:MM:SS.
+     * En SQLite (tests) TIME es texto y "10:00:00" > "10:00"; en MySQL no.
+     */
+    public static function normalizeTime(?string $time): ?string
+    {
+        if ($time === null || $time === '') {
+            return $time;
+        }
+
+        return strlen($time) === 5 ? $time.':00' : $time;
+    }
+
+    public function setStartTimeAttribute(?string $value): void
+    {
+        $this->attributes['start_time'] = static::normalizeTime($value);
+    }
+
+    public function setEndTimeAttribute(?string $value): void
+    {
+        $this->attributes['end_time'] = static::normalizeTime($value);
+    }
+
+    public function setOriginalStartTimeAttribute(?string $value): void
+    {
+        $this->attributes['original_start_time'] = static::normalizeTime($value);
+    }
+
     protected static function booted(): void
     {
         static::creating(function (Booking $booking) {
@@ -165,8 +193,8 @@ class Booking extends Model
             ->whereKeyNot($this->getKey())
             ->where('therapist_id', $this->therapist_id)
             ->whereDate('date', Carbon::parse($this->date)->toDateString())
-            ->where('start_time', '<', $this->end_time)
-            ->where('end_time', '>', $this->start_time)
+            ->where('start_time', '<', static::normalizeTime($this->end_time))
+            ->where('end_time', '>', static::normalizeTime($this->start_time))
             ->whereState('state', [BookingPendingPayment::class, BookingPending::class, BookingConfirmed::class])
             ->exists();
     }
