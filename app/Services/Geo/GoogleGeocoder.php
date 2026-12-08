@@ -38,14 +38,31 @@ class GoogleGeocoder
             return null;
         }
 
-        $location = ($data['status'] ?? null) === 'OK' ? ($data['results'][0]['geometry']['location'] ?? null) : null;
+        $result = ($data['status'] ?? null) === 'OK' ? ($data['results'][0] ?? null) : null;
+        $location = $result['geometry']['location'] ?? null;
 
-        if (! $location || ! CabaBounds::contains((float) $location['lat'], (float) $location['lng'])) {
+        if (! $location || ! CabaBounds::contains((float) $location['lat'], (float) $location['lng'])
+            || ! $this->isCaba($result['address_components'] ?? [])) {
             Log::info('Geocoding: sin resultado en CABA', ['address' => $address, 'status' => $data['status'] ?? null]);
 
             return null;
         }
 
         return ['lat' => (float) $location['lat'], 'lng' => (float) $location['lng']];
+    }
+
+    /**
+     * El rectángulo de CABA incluye partes del conurbano (Avellaneda, Vicente López):
+     * si Google informa la provincia, tiene que ser la Ciudad.
+     */
+    private function isCaba(array $components): bool
+    {
+        foreach ($components as $component) {
+            if (in_array('administrative_area_level_1', $component['types'] ?? [], true)) {
+                return str_contains(mb_strtolower($component['long_name'] ?? ''), 'ciudad autónoma');
+            }
+        }
+
+        return true; // sin provincia en la respuesta, alcanza con el rectángulo
     }
 }

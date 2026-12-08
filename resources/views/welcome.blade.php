@@ -718,7 +718,10 @@
                             locationRestriction: CABA,
                             language: 'es',
                         });
-                        current = suggestions.filter((s) => s.placePrediction).slice(0, 5);
+                        // El rectángulo de CABA toca el conurbano: se descartan las de Provincia.
+                        current = suggestions
+                            .filter((s) => s.placePrediction && !/provincia de buenos aires/i.test(s.placePrediction.text.toString()))
+                            .slice(0, 5);
                     } catch (e) {
                         console.warn('Places: sin sugerencias', e);
                         current = [];
@@ -740,7 +743,8 @@
                     const calle = comp('route'), altura = comp('street_number');
                     const la = place.location.lat(), ln = place.location.lng();
 
-                    if (!enCaba(la, ln)) {
+                    const provincia = comp('administrative_area_level_1');
+                    if (!enCaba(la, ln) || (provincia && !/ciudad aut[oó]noma/i.test(provincia.longText))) {
                         clearCoords();
                         error.textContent = 'La dirección tiene que estar en CABA.';
                         return;

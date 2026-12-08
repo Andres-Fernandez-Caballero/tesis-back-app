@@ -132,4 +132,20 @@ class UbicacionDelLocalSinCoordenadasTest extends TestCase
 
         $this->get('/')->assertOk()->assertDontSee('maps.googleapis.com/maps/api/js', false);
     }
+
+    public function test_si_google_la_ubica_en_provincia_aunque_sea_al_lado_de_caba_se_guarda_sin_coordenadas(): void
+    {
+        // Piñeyro (Avellaneda) cae dentro del rectángulo de CABA: se usa la provincia que informa Google.
+        Http::fake(['maps.googleapis.com/*' => Http::response([
+            'status' => 'OK',
+            'results' => [[
+                'geometry' => ['location' => ['lat' => -34.668, 'lng' => -58.383]],
+                'address_components' => [['long_name' => 'Provincia de Buenos Aires', 'types' => ['administrative_area_level_1', 'political']]],
+            ]],
+        ])]);
+
+        $this->registrar(['direccion' => 'Avenida Santa Fe 3200'])->assertOk();
+
+        $this->assertNull(LocalRegistration::sole()->latitude);
+    }
 }
