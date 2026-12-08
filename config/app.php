@@ -69,7 +69,7 @@ return [
 
     // Los turnos (date + start_time) se guardan en hora local de Argentina: la app
     // tiene que usar esa zona para que las reglas de 24 hs / 48 hs sean correctas.
-    'timezone' => env('APP_TIMEZONE', 'UTC'),
+    'timezone' => env('APP_TIMEZONE', 'America/Argentina/Buenos_Aires'), // Fase 4: las reglas de 24 hs usan hora argentina
 
     /*
     |--------------------------------------------------------------------------

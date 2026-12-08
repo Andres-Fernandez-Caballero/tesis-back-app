@@ -101,6 +101,13 @@ class LocalController extends Controller
             ], 403);
         }
 
+        // Fase 4 (B6): un local suspendido por el admin no recibe reservas.
+        if ($local->status !== LocalStatus::ACTIVE) {
+            return response()->json([
+                'message' => 'Este local no está recibiendo reservas.',
+            ], 403);
+        }
+
         $data = $request->validate([
             // El masajista y la especialidad tienen que ser de ESTE local (y el masajista estar activo)
             'masajista_id' => ['required', 'integer', \Illuminate\Validation\Rule::exists('therapists', 'id')

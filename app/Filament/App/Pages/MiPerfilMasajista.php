@@ -15,13 +15,18 @@ class MiPerfilMasajista extends Page implements HasForms
 {
     use InteractsWithForms;
 
-    protected static ?string $navigationIcon  = 'heroicon-o-user-circle';
-    protected static ?string $navigationLabel = 'Mi Perfil';
-    protected static ?string $title           = 'Mi Perfil';
-    protected static ?int    $navigationSort  = 1;
-    protected static string  $view            = 'filament.app.pages.mi-perfil-masajista';
+    protected static ?string $navigationIcon = 'heroicon-o-user-circle';
 
-    public ?array $fotoData     = [];
+    protected static ?string $navigationLabel = 'Mi Perfil';
+
+    protected static ?string $title = 'Mi Perfil';
+
+    protected static ?int $navigationSort = 1;
+
+    protected static string $view = 'filament.app.pages.mi-perfil-masajista';
+
+    public ?array $fotoData = [];
+
     public ?array $passwordData = [];
 
     public static function canAccess(): bool
@@ -78,7 +83,7 @@ class MiPerfilMasajista extends Page implements HasForms
                             ->label('Nueva contraseña')
                             ->password()
                             ->revealable()
-                            ->minLength(6)
+                            ->minLength(8)
                             ->required(),
 
                         Forms\Components\TextInput::make('password_confirmation')
@@ -105,11 +110,12 @@ class MiPerfilMasajista extends Page implements HasForms
 
     public function saveFoto(): void
     {
-        $data      = $this->fotoForm->getState();
+        $data = $this->fotoForm->getState();
         $therapist = auth()->user()?->therapist;
 
         if (! $therapist) {
             Notification::make()->danger()->title('No se encontró el perfil de masajista')->send();
+
             return;
         }
 
@@ -128,6 +134,7 @@ class MiPerfilMasajista extends Page implements HasForms
                 ->danger()
                 ->title('La contraseña actual es incorrecta')
                 ->send();
+
             return;
         }
 

@@ -267,6 +267,12 @@ class MercadoPagoService
                 return self::PAYMENT_REACTIVATED;
             }
 
+            // Fase 4 (revisión #8): el pago llegó cuando el turno ya había empezado → no se
+            // confirma un turno pasado; se cancela y se devuelve el 100% (abajo).
+            if ($locked->appointmentDateTime()->isPast()) {
+                return self::PAYMENT_SLOT_TAKEN;
+            }
+
             $locked->state->transitionTo(BookingConfirmed::class);
 
             return self::PAYMENT_CONFIRMED;

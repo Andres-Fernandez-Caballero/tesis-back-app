@@ -28,11 +28,19 @@ Route::prefix('payments')
         // con los mismos query params — así back_url siempre apunta a una URL
         // pública (el backend) y funciona en cualquier entorno (incluso localhost).
         Route::get('/mp-return', function (Request $request) {
-            $status    = $request->query('status', 'pending');
-            $bookingId = $request->query('booking_id');
+            // Fase 4 (B2): solo estados conocidos y un id numérico (nada de arrays ni texto libre).
+            // MP agrega su propio status (approved, rejected, in_process) que pisa al nuestro.
+            $status = match ($request->query('status')) {
+                'success', 'approved' => 'success',
+                'failure', 'rejected' => 'failure',
+                default => 'pending',
+            };
+            $bookingId = is_string($request->query('booking_id')) && ctype_digit($request->query('booking_id'))
+                ? (int) $request->query('booking_id')
+                : null;
 
             Log::info('MercadoPago retorno desde checkout', [
-                'status'     => $status,
+                'status' => $status,
                 'booking_id' => $bookingId,
             ]);
 
@@ -50,7 +58,8 @@ Route::prefix('payments')
             }
 
             $frontendUrl = config('app.frontend_url', config('app.url'));
-            return redirect("{$frontendUrl}/payment-callback?status={$status}&booking_id={$bookingId}");
+
+            return redirect(rtrim($frontendUrl, '/').'/payment-callback?'.http_build_query(['status' => $status, 'booking_id' => $bookingId]));
         })->name('payments.mp-return');
 
         // ─────────────────────────────────────────────────────────────────────
@@ -58,10 +67,10 @@ Route::prefix('payments')
         // ─────────────────────────────────────────────────────────────────────
 
         Route::middleware('auth:sanctum')->group(function () {
-            /* create payment intent genera un payment abstracto en el sistema 
-            y devuelve un PaymentResult con init_point para redirigir al checkout. 
+            /* create payment intent genera un payment abstracto en el sistema
+            y devuelve un PaymentResult con init_point para redirigir al checkout.
             */
-            Route::post('/create-payment-intent',  [PaymentsController::class, 'createPaymentIntent'])
+            Route::post('/create-payment-intent', [PaymentsController::class, 'createPaymentIntent'])
                 ->name('payments.create_payment_intent');
 
             Route::get('/transactions', function () {

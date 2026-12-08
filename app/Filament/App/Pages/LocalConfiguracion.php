@@ -219,7 +219,7 @@ class LocalConfiguracion extends Page implements HasForms
                             ->label('Nueva contraseña')
                             ->password()
                             ->revealable()
-                            ->minLength(6)
+                            ->minLength(8)
                             ->required(),
 
                         Forms\Components\TextInput::make('password_confirmation')

@@ -38,6 +38,13 @@ class VerifyMercadoPagoSignature
         $secret = (string) config('mercadopago.webhook_secret');
 
         if ($secret === '') {
+            // Fase 4 (B4): en producción no se aceptan notificaciones sin poder validar la firma.
+            if (app()->isProduction()) {
+                Log::error('MercadoPago webhook: falta MP_WEBHOOK_SECRET en producción; notificación rechazada.');
+
+                return response()->json(['message' => 'Webhook no configurado.'], 503);
+            }
+
             Log::warning('MercadoPago webhook: MP_WEBHOOK_SECRET no está configurado, no se valida la firma x-signature.');
 
             return $next($request);
