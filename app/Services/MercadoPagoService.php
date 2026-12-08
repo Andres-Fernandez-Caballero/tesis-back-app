@@ -57,26 +57,18 @@ class MercadoPagoService
     {
         MercadoPagoConfig::setAccessToken((string) config('mercadopago.access_token'));
 
-        $mobileScheme = config('mercadopago.mobile_scheme', 'bodyfix');
-        $bookingId    = $booking->id;
+        $bookingId = $booking->id;
 
-        // Native: openAuthSessionAsync detecta el redirect al scheme y cierra el browser.
-        // Web: redirige a la URL del frontend configurada en FRONTEND_URL.
-        if ($platform === 'native') {
-            $backUrls = [
-                'success' => "{$mobileScheme}://payment-callback?status=success&booking_id={$bookingId}",
-                'failure' => "{$mobileScheme}://payment-callback?status=failure&booking_id={$bookingId}",
-                'pending' => "{$mobileScheme}://payment-callback?status=pending&booking_id={$bookingId}",
-            ];
-        } else {
-            // back_url apunta al backend (siempre público) que luego redirige al frontend.
-            // Esto evita que MP rechace URLs de localhost en desarrollo.
-            $backUrls = [
-                'success' => $this->publicRoute('payments.mp-return', ['status' => 'success', 'booking_id' => $bookingId]),
-                'failure' => $this->publicRoute('payments.mp-return', ['status' => 'failure', 'booking_id' => $bookingId]),
-                'pending' => $this->publicRoute('payments.mp-return', ['status' => 'pending', 'booking_id' => $bookingId]),
-            ];
-        }
+        // Web y app: la back_url es SIEMPRE el backend público (https), porque MP
+        // solo hace auto_return a URLs https. Desde ahí /payments/mp-return
+        // redirige a la app (URL de retorno guardada en el pago: exp:// en Expo
+        // Go, bodyfix:// en un build) o al frontend web. $platform se conserva
+        // para reutilizar preferences de la misma plataforma.
+        $backUrls = [
+            'success' => $this->publicRoute('payments.mp-return', ['status' => 'success', 'booking_id' => $bookingId]),
+            'failure' => $this->publicRoute('payments.mp-return', ['status' => 'failure', 'booking_id' => $bookingId]),
+            'pending' => $this->publicRoute('payments.mp-return', ['status' => 'pending', 'booking_id' => $bookingId]),
+        ];
 
         $payload = [
             'items' => [[
@@ -114,18 +106,7 @@ class MercadoPagoService
             'init_point'    => $preference->init_point,
             'sandbox_init_point' => $preference->sandbox_init_point,
         ]);
-        // En sandbox usar sandbox_init_point; en producción usar init_point
-        $isSandbox = config('mercadopago.sandbox');
-        $url = $isSandbox ? $preference->sandbox_init_point : $preference->init_point;
-
-        if (empty($url)) {
-            Log::warning('MercadoPagoService: init_point vacío', [
-                'sandbox'    => $isSandbox,
-                'preference' => (array) $preference,
-            ]);
-            // Fallback: si sandbox_init_point está vacío, intentar con init_point
-            $url = $preference->init_point ?? '';
-        }
+        $url = $this->checkoutUrl($preference);
 
         return [
             'init_point' => $url,
@@ -505,12 +486,7 @@ class MercadoPagoService
             throw $e;
         }
 
-        $isSandbox = config('mercadopago.sandbox');
-        $url = $isSandbox ? $preference->sandbox_init_point : $preference->init_point;
-
-        if (empty($url)) {
-            $url = $preference->init_point ?? '';
-        }
+        $url = $this->checkoutUrl($preference);
 
         return [
             'init_point'     => $url,
@@ -573,6 +549,29 @@ class MercadoPagoService
      * que Mercado Pago pueda alcanzar el webhook aunque el request haya
      * llegado por localhost o por la IP de la red local.
      */
+    /**
+     * URL del checkout de la preference.
+     *
+     * sandbox_init_point solo funciona con credenciales TEST-. Con las de un
+     * usuario de prueba (APP_USR-… de la cuenta vendedora de prueba) MP espera
+     * el checkout normal (init_point) y, con el sandbox, el pago termina en
+     * "Ups, algo salió mal".
+     */
+    protected function checkoutUrl(object $preference): string
+    {
+        $usesTestCredentials = str_starts_with((string) config('mercadopago.access_token'), 'TEST-');
+        $url = config('mercadopago.sandbox') && $usesTestCredentials
+            ? $preference->sandbox_init_point
+            : $preference->init_point;
+
+        if (empty($url)) {
+            Log::warning('MercadoPagoService: URL de checkout vacía, se usa init_point', ['preference_id' => $preference->id ?? null]);
+            $url = $preference->init_point ?? $preference->sandbox_init_point ?? '';
+        }
+
+        return (string) $url;
+    }
+
     public function publicRoute(string $name, array $parameters = []): string
     {
         $base = rtrim((string) config('mercadopago.public_url'), '/');

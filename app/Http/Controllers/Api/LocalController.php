@@ -129,6 +129,24 @@ class LocalController extends Controller
             // clientes no reserven el mismo horario a la vez.
             Booking::lockTherapistSchedule((int) $data['masajista_id']);
 
+            // Flujo alternativo: el cliente reintenta el mismo turno que dejó sin
+            // pagar (cerró el checkout, falló el pago…) → se retoma esa reserva.
+            $propiaPendiente = Booking::where('user_id', $request->user()->id)
+                ->where('therapist_id', $data['masajista_id'])
+                ->where('especialidad_id', $data['especialidad_id'])
+                ->whereDate('date', $data['date'])
+                ->whereTime('start_time', '=', $data['start_time'].':00') // normaliza HH:MM vs HH:MM:SS (MySQL y SQLite)
+                ->whereState('state', BookingPendingPayment::class)
+                ->first();
+
+            if ($propiaPendiente) {
+                $propiaPendiente->load('therapist.user', 'especialidad');
+
+                return response()->json([
+                    'data' => BookingResource::make($propiaPendiente),
+                ], 200);
+            }
+
             $tieneConflicto = Booking::where('therapist_id', $data['masajista_id'])
                 ->whereDate('date', $data['date'])
                 ->where('start_time', '<', $endTime)

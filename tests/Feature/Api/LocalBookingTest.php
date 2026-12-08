@@ -90,8 +90,14 @@ class LocalBookingTest extends TestCase
         $first = $this->postJson("/api/v1/locals/{$local->id}/bookings", $payload);
         $first->assertStatus(201);
 
+        // El mismo cliente reintentando (cerró el checkout) retoma su reserva pendiente de pago…
         $second = $this->postJson("/api/v1/locals/{$local->id}/bookings", $payload);
-        $second->assertStatus(422);
+        $second->assertStatus(200)->assertJsonPath('data.id', $first->json('data.id'));
+
+        // …pero otro cliente no puede tomar ese horario.
+        Sanctum::actingAs(User::factory()->create());
+        $third = $this->postJson("/api/v1/locals/{$local->id}/bookings", $payload);
+        $third->assertStatus(422);
 
         $this->assertSame(
             1,

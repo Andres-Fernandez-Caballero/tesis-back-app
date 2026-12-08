@@ -20,11 +20,19 @@ class MercadoPagoPayment extends AbstractPayment
      */
     public const PREFERENCE_REUSE_MINUTES = 30;
 
-    public function processPayment(Booking $booking, string $platform = 'web'): PaymentResult
+    /**
+     * @param  string|null  $returnUrl  URL de la app a la que vuelve /payments/mp-return (ya validada).
+     */
+    public function processPayment(Booking $booking, string $platform = 'web', ?string $returnUrl = null): PaymentResult
     {
         $transaction = $booking->transaction;
 
         if ($reusable = $this->reusablePendingPayment($booking, $platform)) {
+            // La dirección de Expo Go puede cambiar entre intentos (IP / puerto).
+            if ($returnUrl !== null && ($reusable->payment_data['return_url'] ?? null) !== $returnUrl) {
+                $reusable->update(['payment_data' => [...$reusable->payment_data, 'return_url' => $returnUrl]]);
+            }
+
             return new PaymentResult(
                 status: PaymentStatus::PENDING,
                 transactionId: $transaction->id,
@@ -45,7 +53,11 @@ class MercadoPagoPayment extends AbstractPayment
                 'preference_id' => $preferenceId,
                 // Para reutilizar la preference si el cliente vuelve a tocar "Pagar".
                 // Al aprobarse el pago se reemplaza por los datos del pago de MP.
-                'payment_data' => ['init_point' => $initPoint, 'platform' => $platform],
+                'payment_data' => array_filter([
+                    'init_point' => $initPoint,
+                    'platform' => $platform,
+                    'return_url' => $returnUrl,
+                ], fn ($v) => $v !== null),
             ]);
 
             return new PaymentResult(

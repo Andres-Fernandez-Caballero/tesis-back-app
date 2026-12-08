@@ -36,6 +36,19 @@ Route::prefix('payments')
                 'booking_id' => $bookingId,
             ]);
 
+            // App (Expo Go o build): volver a la URL de retorno que mandó al pagar.
+            $payment = $bookingId
+                ? \App\Models\Payments\Payment::query()
+                    ->whereHas('transaction', fn ($q) => $q->where('booking_id', $bookingId))
+                    ->latest('id')
+                    ->first()
+                : null;
+            $returnUrl = $payment?->payment_data['return_url'] ?? null;
+
+            if (\App\Services\Payments\AppReturnUrl::isAllowed($returnUrl)) {
+                return redirect()->away(\App\Services\Payments\AppReturnUrl::withResult($returnUrl, $status, $bookingId));
+            }
+
             $frontendUrl = config('app.frontend_url', config('app.url'));
             return redirect("{$frontendUrl}/payment-callback?status={$status}&booking_id={$bookingId}");
         })->name('payments.mp-return');

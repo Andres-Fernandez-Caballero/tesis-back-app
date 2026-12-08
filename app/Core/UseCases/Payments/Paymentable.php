@@ -11,5 +11,6 @@ interface Paymentable
     public function processPayment(
         Booking $booking,
         string $platform = 'web',
+        ?string $returnUrl = null,
     ): PaymentResult;
 }

@@ -27,6 +27,12 @@ class CreatePaymentRequest extends FormRequest
             'payment_method' => 'required|string',
             'booking_id'     => 'required|exists:bookings,id',
             'platform'       => 'sometimes|string|in:web,native',
+            // A dónde vuelve la app después del checkout (solo esquemas de la app).
+            'return_url'     => ['nullable', 'string', 'max:300', function (string $attribute, mixed $value, \Closure $fail) {
+                if (! \App\Services\Payments\AppReturnUrl::isAllowed((string) $value)) {
+                    $fail('La URL de retorno no es válida.');
+                }
+            }],
         ];
     }
 

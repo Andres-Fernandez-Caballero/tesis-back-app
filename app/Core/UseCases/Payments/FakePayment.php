@@ -10,7 +10,7 @@ use App\Models\Therapists\States\Booking\BookingConfirmed;
 
 class FakePayment extends AbstractPayment
 {
-    public function processPayment(Booking $booking, string $platform = 'web'): PaymentResult
+    public function processPayment(Booking $booking, string $platform = 'web', ?string $returnUrl = null): PaymentResult
     {
         $transaction = $booking->transaction;
 
