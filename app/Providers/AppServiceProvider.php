@@ -22,6 +22,11 @@ class AppServiceProvider extends ServiceProvider
         // Fase 4 (A1): en producción los links (mails, redirecciones) usan siempre APP_URL.
         if ($this->app->isProduction()) {
             \Illuminate\Support\Facades\URL::forceRootUrl(config('app.url'));
+
+            // Detrás de la CDN de Hostinger Laravel recibe http: el esquema sale de APP_URL.
+            if (str_starts_with((string) config('app.url'), 'https://')) {
+                \Illuminate\Support\Facades\URL::forceScheme('https');
+            }
         }
 
         // Fase 4 (A2), CU001/CU004: además del límite por IP, un límite por email para que
