@@ -34,7 +34,7 @@ final class AppReturnUrl
 
         // Fase 4 (M3): Expo Go solo en desarrollo y hacia la compu de desarrollo (red local).
         return in_array($scheme, ['exp', 'exps'], true)
-            && ! app()->isProduction()
+            && (! app()->isProduction() || config('mercadopago.allow_expo_go_return'))
             && self::isLocalHost((string) parse_url($url, PHP_URL_HOST));
     }
 

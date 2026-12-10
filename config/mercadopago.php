@@ -14,7 +14,7 @@ return [
     */
 
     'access_token' => env('MP_ACCESS_TOKEN'),
-    'public_key'   => env('MP_PUBLIC_KEY'),
+    'public_key' => env('MP_PUBLIC_KEY'),
 
     /*
     |--------------------------------------------------------------------------
@@ -40,6 +40,10 @@ return [
     */
 
     'mobile_scheme' => env('MOBILE_APP_SCHEME', 'bodyfix'),
+
+    // En producción, aceptar la URL de retorno de Expo Go (exp:// hacia una IP de red local).
+    // Solo para probar la app con Expo Go contra el servidor; apagar al publicar la app.
+    'allow_expo_go_return' => (bool) env('MP_ALLOW_EXPO_GO', false),
 
     /*
     | URL pública base (p. ej. dominio de ngrok en desarrollo) para las URLs que

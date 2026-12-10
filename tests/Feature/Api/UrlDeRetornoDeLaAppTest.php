@@ -39,4 +39,14 @@ class UrlDeRetornoDeLaAppTest extends TestCase
 
         $this->assertFalse(AppReturnUrl::isAllowed('https://atacante.example/'));
     }
+
+    /** Para probar con Expo Go contra el servidor de producción (Hostinger) se habilita a propósito. */
+    public function test_en_produccion_expo_go_se_puede_habilitar_con_una_variable(): void
+    {
+        $this->app['env'] = 'production';
+        config(['mercadopago.allow_expo_go_return' => true]);
+
+        $this->assertTrue(AppReturnUrl::isAllowed('exp://192.168.1.91:8082/--/payment-callback'));
+        $this->assertFalse(AppReturnUrl::isAllowed('exp://u.expo.dev/proyecto-ajeno/--/x'));
+    }
 }
