@@ -177,4 +177,15 @@ class UbicacionDelLocalSinCoordenadasTest extends TestCase
 
         $this->assertSame('Boedo', LocalRegistration::first()->localidad);
     }
+
+    public function test_el_pin_del_mapa_no_se_puede_arrastrar(): void
+    {
+        // La ubicación sale solo de la dirección elegida: mover el pin a mano
+        // dejaría coordenadas que no coinciden con la dirección ni el barrio.
+        config(['services.google.maps_browser_key' => 'browser-key-123']);
+
+        $this->get('/')->assertOk()
+            ->assertDontSee('gmpDraggable: true', false)
+            ->assertDontSee('arrastralo', false);
+    }
 }

@@ -355,7 +355,7 @@
                     </div>
                     <div class="direccion-mapa hidden" id="direccion-mapa-wrap">
                         <div id="direccion-mapa" class="direccion-mapa-canvas" aria-label="Ubicación del local en el mapa"></div>
-                        <p class="field-hint">📍 Si el pin no quedó justo en tu local, arrastralo.</p>
+                        <p class="field-hint">📍 Si el pin no quedó justo en tu local, elegí de nuevo la dirección con la altura exacta.</p>
                     </div>
                     <div class="form-row">
                         <div class="form-group">
@@ -618,7 +618,7 @@
         });
     </script>
 
-    {{-- CU015: buscador de direcciones (Google Places, API nueva) + mapa con pin arrastrable.
+    {{-- CU015: buscador de direcciones (Google Places, API nueva) + mapa con pin fijo (la ubicación sale solo de la dirección).
          Sin GOOGLE_MAPS_BROWSER_KEY el campo queda como texto y el backend geocodifica la dirección. --}}
     <script>
         (function () {
@@ -676,19 +676,7 @@
                             center: pos, zoom: 17, mapId: 'DEMO_MAP_ID',
                             streetViewControl: false, mapTypeControl: false, fullscreenControl: false,
                         });
-                        marker = new markerLib.AdvancedMarkerElement({ map, position: pos, gmpDraggable: true, title: 'Tu local' });
-                        marker.addListener('dragend', () => {
-                            const p = marker.position;
-                            const la2 = typeof p.lat === 'function' ? p.lat() : p.lat;
-                            const ln2 = typeof p.lng === 'function' ? p.lng() : p.lng;
-                            if (!enCaba(la2, ln2)) {
-                                error.textContent = 'El pin tiene que quedar dentro de CABA.';
-                                marker.position = { lat: parseFloat(lat.value), lng: parseFloat(lng.value) };
-                                return;
-                            }
-                            error.textContent = '';
-                            setCoords(la2, ln2);
-                        });
+                        marker = new markerLib.AdvancedMarkerElement({ map, position: pos, title: 'Tu local' });
                     } else {
                         map.setCenter(pos);
                         marker.position = pos;
