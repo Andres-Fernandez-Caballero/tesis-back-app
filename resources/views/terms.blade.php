@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Términos y Condiciones — BodyFix</title>
     <link rel="shortcut icon" href="{{ asset('icon.png') }}" type="image">
-    <link rel="stylesheet" href="{{ asset('css/landing.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/landing.css') }}?v={{ filemtime(public_path('css/landing.css')) }}">
     <style>
         .legal-hero {
             background: linear-gradient(135deg, #ff8c00 0%, #e67c00 100%);
