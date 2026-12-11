@@ -130,8 +130,8 @@
                 hint(input, 'Agregá la altura de la calle (por ejemplo: Av. Corrientes 1234).', true);
             } else {
                 hint(input, barrio
-                    ? 'Listo: se completó el barrio (' + barrio + '). Guardá para actualizar el mapa.'
-                    : 'Listo. Elegí el barrio y guardá para actualizar el mapa.', false);
+                    ? 'Listo: barrio ' + barrio + '. Revisá el mapa y guardá los cambios.'
+                    : 'No pudimos reconocer el barrio de esa dirección. Probá con otra altura o una calle cercana.', !barrio);
             }
         }
 

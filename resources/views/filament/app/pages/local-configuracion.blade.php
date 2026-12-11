@@ -42,15 +42,18 @@
                     },
                     onChoose: ({ direccion, barrio, lat, lng }) => {
                         wire.set('data.direccion', direccion, false);
+                        wire.set('data.localidad', barrio, false);
+                        wire.set('barrioElegido', barrio, false);
                         wire.set('latitudElegida', lat, false);
-                        wire.set('longitudElegida', lng, false);
-                        if (barrio) wire.set('data.localidad', barrio);
+                        // El último va en vivo: re-renderiza y el mapa se mueve a la dirección elegida.
+                        wire.set('longitudElegida', lng);
                     },
-                    // Si edita a mano después de elegir, esas coordenadas ya no valen.
+                    // Si edita a mano después de elegir, esa ubicación y ese barrio ya no valen.
                     onType: () => {
                         if (wire.latitudElegida !== null) {
                             wire.set('latitudElegida', null, false);
                             wire.set('longitudElegida', null, false);
+                            wire.set('barrioElegido', null, false);
                         }
                     },
                 });

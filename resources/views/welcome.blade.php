@@ -360,8 +360,9 @@
                     <div class="form-row">
                         <div class="form-group">
                             <label for="f-localidad">Barrio <span class="required">*</span></label>
-                            <select id="f-localidad" name="localidad">
-                                <option value="">Seleccioná tu barrio</option>
+                            {{-- Con el buscador de Google el barrio no se elige a mano: lo completa la dirección. --}}
+                            <select id="f-localidad" name="localidad"{{ config('services.google.maps_browser_key') ? ' disabled' : '' }}>
+                                <option value="">{{ config('services.google.maps_browser_key') ? 'Se completa con la dirección' : 'Seleccioná tu barrio' }}</option>
                                 @foreach (\App\Support\BarriosCaba::all() as $barrio)
                                 <option value="{{ $barrio }}">{{ $barrio }}</option>
                                 @endforeach
@@ -548,7 +549,9 @@
                 { id: 'f-cuit',         errorId: 'error-cuit',         msg: 'El CUIT es requerido.' },
                 { id: 'f-email',        errorId: 'error-email',        msg: 'El correo electrónico es requerido.' },
                 { id: 'f-telefono',     errorId: 'error-telefono',     msg: 'El teléfono es requerido.' },
-                { id: 'f-localidad',    errorId: 'error-localidad',    msg: 'Seleccioná una localidad.' },
+                { id: 'f-localidad',    errorId: 'error-localidad',    msg: document.getElementById('f-localidad').disabled
+                    ? 'Elegí la dirección de la lista de sugerencias para completar el barrio.'
+                    : 'Seleccioná una localidad.' },
             ];
 
             required.forEach(({ id, errorId, msg }) => {
@@ -635,7 +638,12 @@
             const enCaba = (la, ln) => la >= CABA.south && la <= CABA.north && ln >= CABA.west && ln <= CABA.east;
 
             function setCoords(la, ln) { lat.value = la.toFixed(7); lng.value = ln.toFixed(7); }
-            function clearCoords() { lat.value = ''; lng.value = ''; mapWrap.classList.add('hidden'); }
+            // Con el buscador, el barrio depende de la dirección elegida: si cambia, se borra.
+            function clearCoords() {
+                lat.value = ''; lng.value = ''; mapWrap.classList.add('hidden');
+                if (barrio.disabled) barrio.value = '';
+                hint.textContent = 'Elegí tu dirección de la lista para ubicar el local en el mapa.';
+            }
 
             // Si edita la dirección a mano después de elegirla, las coordenadas ya no valen:
             // se borran y el backend la geocodifica al enviar.
@@ -760,8 +768,9 @@
                     const candidato = [comp('sublocality_level_1'), comp('sublocality'), comp('neighborhood')]
                         .filter(Boolean).map((c) => sinTildes(c.longText));
                     const match = BARRIOS.find((b) => candidato.includes(sinTildes(b)));
-                    if (match) { barrio.value = match; document.getElementById('error-localidad').textContent = ''; }
-                    hint.textContent = match ? 'Listo. Revisá el pin en el mapa y el barrio.' : 'Listo. Revisá el pin en el mapa y elegí el barrio.';
+                    barrio.value = match || '';
+                    document.getElementById('error-localidad').textContent = match ? '' : 'No pudimos reconocer el barrio de esa dirección. Probá con otra altura o una calle cercana.';
+                    hint.textContent = match ? 'Listo. Revisá el pin en el mapa.' : '';
                 }
 
                 input.addEventListener('input', () => {

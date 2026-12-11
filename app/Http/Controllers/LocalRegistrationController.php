@@ -22,6 +22,8 @@ class LocalRegistrationController extends Controller
             $coords = $geocoder->geocode($data['direccion'], $data['localidad']);
             $data['latitude'] = $coords['lat'] ?? null;
             $data['longitude'] = $coords['lng'] ?? null;
+            // El barrio lo define la dirección, no lo que se haya elegido a mano.
+            $data['localidad'] = $coords['barrio'] ?? $data['localidad'];
         }
 
         $registration = LocalRegistration::create($data);

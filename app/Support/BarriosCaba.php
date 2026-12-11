@@ -35,6 +35,40 @@ final class BarriosCaba
         return self::ALL;
     }
 
+    /**
+     * Nombre que da Google (sublocality / neighborhood) → barrio oficial, sin
+     * importar tildes ni mayúsculas. Null si no es uno de los 48.
+     */
+    public static function match(?string $nombre): ?string
+    {
+        $clave = self::clave($nombre);
+
+        if ($clave === '') {
+            return null;
+        }
+
+        foreach (self::ALIASES as $alias => $oficial) {
+            if (self::clave($alias) === $clave) {
+                return $oficial;
+            }
+        }
+
+        foreach (self::ALL as $barrio) {
+            if (self::clave($barrio) === $clave) {
+                return $barrio;
+            }
+        }
+
+        return null;
+    }
+
+    private static function clave(?string $texto): string
+    {
+        $texto = mb_strtolower(trim((string) $texto));
+
+        return strtr($texto, ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'ñ' => 'n']);
+    }
+
     /** @return array<string, string> para un <select> de Filament */
     public static function options(): array
     {

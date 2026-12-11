@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Log;
  */
 class GoogleGeocoder
 {
-    /** @return array{lat: float, lng: float}|null */
+    /** @return array{lat: float, lng: float, barrio: ?string}|null */
     public function geocode(?string $direccion, ?string $barrio): ?array
     {
         $key = config('services.google.maps_api_key');
@@ -48,7 +48,26 @@ class GoogleGeocoder
             return null;
         }
 
-        return ['lat' => (float) $location['lat'], 'lng' => (float) $location['lng']];
+        return [
+            'lat' => (float) $location['lat'],
+            'lng' => (float) $location['lng'],
+            'barrio' => $this->barrio($result['address_components'] ?? []),
+        ];
+    }
+
+    /** Barrio oficial de CABA según Google (sublocality o neighborhood), o null. */
+    private function barrio(array $components): ?string
+    {
+        foreach (['sublocality_level_1', 'sublocality', 'neighborhood'] as $type) {
+            foreach ($components as $component) {
+                if (in_array($type, $component['types'] ?? [], true)
+                    && ($barrio = \App\Support\BarriosCaba::match($component['long_name'] ?? null))) {
+                    return $barrio;
+                }
+            }
+        }
+
+        return null;
     }
 
     /**

@@ -148,4 +148,33 @@ class UbicacionDelLocalSinCoordenadasTest extends TestCase
 
         $this->assertNull(LocalRegistration::sole()->latitude);
     }
+
+    public function test_con_buscador_el_barrio_no_se_elige_a_mano(): void
+    {
+        config(['services.google.maps_browser_key' => 'browser-key-123']);
+
+        $this->get('/')->assertOk()->assertSee('<select id="f-localidad" name="localidad" disabled', false);
+    }
+
+    public function test_sin_buscador_el_barrio_se_elige_a_mano(): void
+    {
+        config(['services.google.maps_browser_key' => null]);
+
+        $this->get('/')->assertOk()->assertSee('<select id="f-localidad" name="localidad">', false);
+    }
+
+    public function test_si_se_geocodifica_el_barrio_lo_define_google(): void
+    {
+        Http::fake(['maps.googleapis.com/*' => Http::response(['status' => 'OK', 'results' => [[
+            'geometry' => ['location' => ['lat' => -34.6254, 'lng' => -58.4122]],
+            'address_components' => [
+                ['long_name' => 'Boedo', 'types' => ['sublocality_level_1', 'sublocality', 'political']],
+                ['long_name' => 'Ciudad Autónoma de Buenos Aires', 'types' => ['administrative_area_level_1', 'political']],
+            ],
+        ]]])]);
+
+        $this->registrar(['direccion' => 'Av. San Juan 3500', 'localidad' => 'Palermo'])->assertOk();
+
+        $this->assertSame('Boedo', LocalRegistration::first()->localidad);
+    }
 }

@@ -36,6 +36,9 @@ class LocalConfiguracion extends Page implements HasForms
 
     public ?float $longitudElegida = null;
 
+    /** Barrio de la dirección elegida en el buscador (lo setea el JS). */
+    public ?string $barrioElegido = null;
+
     public static function canAccess(): bool
     {
         return (auth()->user()?->hasRole(Role::SPA_OWNER) ?? false) && static::subscriptionIsActive();
@@ -117,9 +120,12 @@ class LocalConfiguracion extends Page implements HasForms
                             ->prefix('@')
                             ->maxLength(100),
 
+                        // El barrio no se edita a mano: lo completa la dirección elegida.
                         Forms\Components\Select::make('localidad')
-                            ->label('Localidad (CABA)')
-                            ->searchable()
+                            ->label('Barrio (CABA)')
+                            ->helperText('Se completa solo con la dirección.')
+                            ->disabled()
+                            ->dehydrated(false)
                             ->options($this->localidades()),
 
                         Forms\Components\Textarea::make('descripcion')
@@ -131,18 +137,27 @@ class LocalConfiguracion extends Page implements HasForms
 
                 // CU013/CU015: la ubicación se calcula sola desde la dirección y el barrio (sin coordenadas a mano).
                 Forms\Components\Section::make('Ubicación en el mapa')
-                    ->description('Se actualiza sola cuando cambiás la dirección o el barrio y guardás.')
+                    ->description('Se mueve sola cuando elegís una dirección. Guardá para que la vean los clientes.')
                     ->schema([
                         Forms\Components\Placeholder::make('mapa')
                             ->label('')
                             ->content(function () {
                                 $local = auth()->user()?->local;
 
-                                if (! $local?->latitude || ! $local?->longitude) {
+                                // Recién elegida en el buscador: se muestra ya, antes de guardar.
+                                if ($this->latitudElegida !== null && $this->longitudElegida !== null) {
+                                    $lat = $this->latitudElegida;
+                                    $lng = $this->longitudElegida;
+                                } else {
+                                    $lat = $local?->latitude;
+                                    $lng = $local?->longitude;
+                                }
+
+                                if (! $lat || ! $lng) {
                                     return 'Todavía no pudimos ubicar tu local en el mapa. Revisá que la dirección tenga calle y altura, y el barrio.';
                                 }
 
-                                $q = urlencode($local->latitude.','.$local->longitude);
+                                $q = urlencode($lat.','.$lng);
 
                                 return new \Illuminate\Support\HtmlString(
                                     '<iframe title="Ubicación del local" src="https://www.google.com/maps?q='.$q.'&z=16&output=embed" '
@@ -187,20 +202,26 @@ class LocalConfiguracion extends Page implements HasForms
         // Si cambió la dirección o el barrio, se vuelve a ubicar en el mapa. Si Google no la
         // encuentra, se borran las coordenadas viejas (eran de otra dirección).
         $ubicado = true;
-        if ($local->isDirty(['direccion', 'localidad']) || ! $local->latitude) {
-            // Si la eligió en el buscador, se usan las coordenadas de la sugerencia
-            // (solo si caen en CABA); si no, se geocodifica la dirección escrita.
-            $coords = $this->latitudElegida !== null && $this->longitudElegida !== null
-                && \App\Services\Geo\CabaBounds::contains($this->latitudElegida, $this->longitudElegida)
-                ? ['lat' => $this->latitudElegida, 'lng' => $this->longitudElegida]
-                : app(\App\Services\Geo\GoogleGeocoder::class)->geocode($local->direccion, $local->localidad);
+        if ($local->isDirty('direccion') || ! $local->latitude) {
+            // Si la eligió en el buscador, se usan las coordenadas y el barrio de la
+            // sugerencia (solo si caen en CABA); si no, se geocodifica la dirección.
+            $elegida = $this->latitudElegida !== null && $this->longitudElegida !== null
+                && \App\Services\Geo\CabaBounds::contains($this->latitudElegida, $this->longitudElegida);
+
+            $coords = $elegida
+                ? ['lat' => $this->latitudElegida, 'lng' => $this->longitudElegida, 'barrio' => \App\Support\BarriosCaba::match($this->barrioElegido)]
+                : app(\App\Services\Geo\GoogleGeocoder::class)->geocode($local->direccion, null); // sin el barrio viejo: puede no corresponder
+
             $local->latitude = $coords['lat'] ?? null;
             $local->longitude = $coords['lng'] ?? null;
+            $local->localidad = $coords['barrio'] ?? $local->localidad;
             $ubicado = $coords !== null;
         }
 
         $local->save();
         $this->latitudElegida = $this->longitudElegida = null;
+        $this->barrioElegido = null;
+        $this->data['localidad'] = $local->localidad;
 
         if (! $ubicado) {
             Notification::make()->warning()

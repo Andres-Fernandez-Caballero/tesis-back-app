@@ -124,4 +124,65 @@ class ConfiguracionUbicacionDelLocalTest extends TestCase
             ->assertSeeHtml('direccion-caba.js')
             ->assertSeeHtml('maps.googleapis.com/maps/api/js?key=browser-key');
     }
+
+    // El barrio no se edita a mano: lo completa la dirección (sugerencia de
+    // Google o geocodificación). Así no puede quedar un barrio que no coincide.
+
+    public function test_el_barrio_no_se_puede_editar_a_mano(): void
+    {
+        Livewire::test(LocalConfiguracion::class)->assertFormFieldIsDisabled('localidad');
+    }
+
+    public function test_el_barrio_de_la_direccion_elegida_se_guarda(): void
+    {
+        Http::fake();
+
+        Livewire::test(LocalConfiguracion::class)
+            ->fillForm(['direccion' => 'Defensa 900'])
+            ->set('latitudElegida', -34.6205)
+            ->set('longitudElegida', -58.3712)
+            ->set('barrioElegido', 'San Telmo')
+            ->call('save');
+
+        $this->assertSame('San Telmo', $this->local->fresh()->localidad);
+    }
+
+    public function test_un_barrio_elegido_que_no_es_de_caba_se_ignora(): void
+    {
+        Http::fake();
+
+        Livewire::test(LocalConfiguracion::class)
+            ->fillForm(['direccion' => 'Defensa 900'])
+            ->set('latitudElegida', -34.6205)
+            ->set('longitudElegida', -58.3712)
+            ->set('barrioElegido', 'Barrio Inventado')
+            ->call('save');
+
+        $this->assertSame('Palermo', $this->local->fresh()->localidad);
+    }
+
+    public function test_si_se_geocodifica_el_barrio_sale_de_la_respuesta_de_google(): void
+    {
+        Http::fake(['maps.googleapis.com/*' => Http::response(['status' => 'OK', 'results' => [[
+            'geometry' => ['location' => ['lat' => -34.5632, 'lng' => -58.4561]],
+            'address_components' => [
+                ['long_name' => 'Belgrano', 'types' => ['sublocality_level_1', 'sublocality', 'political']],
+                ['long_name' => 'Ciudad Autónoma de Buenos Aires', 'types' => ['administrative_area_level_1', 'political']],
+            ],
+        ]]])]);
+
+        Livewire::test(LocalConfiguracion::class)
+            ->fillForm(['direccion' => 'Av. Cabildo 2000'])
+            ->call('save');
+
+        $this->assertSame('Belgrano', $this->local->fresh()->localidad);
+    }
+
+    public function test_el_mapa_muestra_la_direccion_elegida_antes_de_guardar(): void
+    {
+        Livewire::test(LocalConfiguracion::class)
+            ->set('latitudElegida', -34.6205)
+            ->set('longitudElegida', -58.3712)
+            ->assertSeeHtml(urlencode('-34.6205,-58.3712'));
+    }
 }
