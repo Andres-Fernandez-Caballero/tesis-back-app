@@ -97,6 +97,12 @@ class MercadoPagoWebhookHandler
 
         $reference = MercadoPagoReference::parse($mpPayment->external_reference ?? null);
 
+        // La URL del panel de MP es la de pagos: un pago de suscripción que
+        // llegue acá se deriva a su handler (que valida referencia y monto).
+        if ($reference && $reference->kind === MercadoPagoReference::SUBSCRIPTION) {
+            return $this->processSubscriptionPayment($mpPaymentId, $knownPreferenceId);
+        }
+
         if (! $reference || ! $reference->mayBeBooking()) {
             Log::warning("MP webhook reservas: el pago #{$mpPaymentId} no es de una reserva.", [
                 'external_reference' => $mpPayment->external_reference ?? null,

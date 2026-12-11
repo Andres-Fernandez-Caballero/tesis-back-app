@@ -182,6 +182,18 @@ class WebhookMercadoPagoSeguridadTest extends TestCase
         $this->assertInstanceOf(BookingPendingPayment::class, $this->booking->fresh()->state);
     }
 
+    public function test_un_pago_de_suscripcion_que_llega_al_webhook_de_pagos_activa_la_suscripcion()
+    {
+        // La URL configurada en el panel de MP es la de pagos: los avisos de
+        // pagos de suscripción también llegan ahí y se derivan a su handler.
+        $this->fakeMpPayment(5010, 'subscription:'.$this->subscription->id, 1000);
+
+        $this->bookingWebhook(5010)->assertOk()->assertJson(['status' => 'processed']);
+
+        $this->assertEquals(SubscriptionStatus::ACTIVE, $this->subscription->fresh()->status);
+        $this->assertInstanceOf(BookingPendingPayment::class, $this->booking->fresh()->state);
+    }
+
     public function test_c4_orden_de_una_suscripcion_no_confirma_una_reserva()
     {
         $this->fakeOrder(82, 'pref-suscripcion', [5007]);
