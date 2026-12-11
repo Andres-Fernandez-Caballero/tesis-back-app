@@ -186,7 +186,7 @@ class AuditoriaSeguridadPendientesTest extends TestCase
     public function test_los_tokens_vencidos_se_borran_a_diario(): void
     {
         $eventos = collect(app(Schedule::class)->events())
-            ->filter(fn ($e) => str_contains((string) $e->command, 'sanctum:prune-expired'));
+            ->filter(fn ($e) => str_contains((string) $e->description, 'sanctum:prune-expired'));
 
         $this->assertCount(1, $eventos);
         $this->assertSame('0 0 * * *', $eventos->first()->expression);

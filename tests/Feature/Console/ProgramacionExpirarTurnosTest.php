@@ -14,7 +14,7 @@ class ProgramacionExpirarTurnosTest extends TestCase
     public function test_expirar_turnos_corre_a_medianoche_hora_argentina(): void
     {
         $evento = collect(app(Schedule::class)->events())
-            ->first(fn (Event $e) => str_contains((string) $e->command, 'bookings:expire'));
+            ->first(fn (Event $e) => $e->description === 'bookings:expire');
 
         $this->assertNotNull($evento, 'bookings:expire no está programado');
         $this->assertSame('0 0 * * *', $evento->expression);
