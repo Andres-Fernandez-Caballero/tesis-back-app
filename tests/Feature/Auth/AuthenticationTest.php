@@ -20,7 +20,10 @@ class AuthenticationTest extends TestCase
 
     public function test_users_can_authenticate_using_the_login_screen(): void
     {
+        // Los paneles son para admin, locales y masajistas: un usuario sin rol de panel no entra.
+        $this->seed(\Database\Seeders\RoleSeeder::class);
         $user = User::factory()->create();
+        $user->assignRole(\App\Enums\Role::SPA_OWNER);
 
         $response = LivewireVolt::test('auth.login')
             ->set('email', $user->email)

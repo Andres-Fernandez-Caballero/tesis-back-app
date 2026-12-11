@@ -2,6 +2,7 @@
 
 namespace App\Providers\Filament;
 
+use Filament\Enums\ThemeMode;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -16,8 +17,7 @@ use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
-use Illuminate\View\Middleware\ShareErrorsFromSession;
-use Filament\Enums\ThemeMode; // 👈 este import
+use Illuminate\View\Middleware\ShareErrorsFromSession; // 👈 este import
 
 class AdminPanelProvider extends PanelProvider
 {
@@ -27,13 +27,15 @@ class AdminPanelProvider extends PanelProvider
             ->default()
             ->id('admin')
             ->path('admin')
+            // Perfil del admin (menú de usuario, arriba a la derecha): nombre, email y contraseña
+            ->profile(\App\Filament\Admin\Pages\Auth\EditarPerfilAdmin::class, isSimple: false)
             ->colors([
                 'primary' => Color::Amber,
             ])
             ->defaultThemeMode(ThemeMode::Light) // Light | Dark | System
             ->discoverResources(in: app_path('Filament/Admin/Resources'), for: 'App\\Filament\\Admin\\Resources')
             ->discoverPages(in: app_path('Filament/Admin/Pages'), for: 'App\\Filament\\Admin\\Pages')
-            ->pages([ Pages\Dashboard::class ])
+            ->pages([Pages\Dashboard::class])
             ->discoverWidgets(in: app_path('Filament/Admin/Widgets'), for: 'App\\Filament\\Admin\\Widgets')
             ->widgets([
                 Widgets\AccountWidget::class,
@@ -50,7 +52,7 @@ class AdminPanelProvider extends PanelProvider
                 DisableBladeIconComponents::class,
                 DispatchServingFilamentEvent::class,
             ])
-            ->authMiddleware([ Authenticate::class ])
+            ->authMiddleware([Authenticate::class])
             // CU015 paso 7: campanita con las nuevas solicitudes de alta de local
             ->databaseNotifications()
             ->databaseNotificationsPolling('30s');

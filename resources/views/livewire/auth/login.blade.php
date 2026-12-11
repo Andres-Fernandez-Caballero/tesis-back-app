@@ -40,6 +40,24 @@ new #[Layout('components.layouts.auth')] class extends Component {
             ]);
         }
 
+        // CU002: los paneles son para admin, locales y masajistas. Un cliente (usa la app) o un
+        // usuario bloqueado no entra: se lo frena acá con un mensaje en vez de un 403 sin explicación.
+        $user = Auth::user();
+        $puedeEntrar = $user->canAccessPanel(\Filament\Facades\Filament::getPanel('admin'))
+            || $user->canAccessPanel(\Filament\Facades\Filament::getPanel('app'));
+
+        if (! $puedeEntrar) {
+            Auth::guard('web')->logout();
+            Session::invalidate();
+            Session::regenerateToken();
+
+            throw ValidationException::withMessages([
+                'email' => $user->state instanceof \App\Models\Users\States\BannedUserState
+                    ? 'Tu cuenta está bloqueada. Escribinos si creés que es un error.'
+                    : 'Esta cuenta es de cliente: ingresá desde la app BodyFix en tu celular.',
+            ]);
+        }
+
         RateLimiter::clear($this->throttleKey());
         Session::regenerate();
 
