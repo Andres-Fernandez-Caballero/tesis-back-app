@@ -56,6 +56,9 @@ class LocalResource extends Resource
                         Infolists\Components\TextEntry::make('direccion')
                             ->label('Dirección')
                             ->columnSpanFull(),
+                        Infolists\Components\TextEntry::make('piso')
+                            ->label('Piso / Depto.')
+                            ->placeholder('—'),
                         Infolists\Components\TextEntry::make('localidad')
                             ->label('Localidad (CABA)')
                             ->placeholder('—'),
@@ -195,7 +198,7 @@ class LocalResource extends Resource
     {
         return [
             'index' => Pages\ListLocals::route('/'),
-            'view'  => Pages\ViewLocal::route('/{record}'),
+            'view' => Pages\ViewLocal::route('/{record}'),
         ];
     }
 }

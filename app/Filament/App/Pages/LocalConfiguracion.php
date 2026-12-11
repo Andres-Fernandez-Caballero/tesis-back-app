@@ -56,6 +56,7 @@ class LocalConfiguracion extends Page implements HasForms
         $this->form->fill($local ? $local->only([
             'nombre_local',
             'direccion',
+            'piso',
             'telefono',
             'email',
             'descripcion',
@@ -109,6 +110,19 @@ class LocalConfiguracion extends Page implements HasForms
                             ->maxLength(255)
                             ->columnSpanFull(),
 
+                        Forms\Components\TextInput::make('piso')
+                            ->label('Piso / Depto. (opcional)')
+                            ->placeholder('Ej: 3° B')
+                            ->maxLength(30),
+
+                        // El barrio no se edita a mano: lo completa la dirección elegida.
+                        Forms\Components\Select::make('localidad')
+                            ->label('Barrio (CABA)')
+                            ->helperText('Se completa solo con la dirección.')
+                            ->disabled()
+                            ->dehydrated(false)
+                            ->options($this->localidades()),
+
                         Forms\Components\TextInput::make('email')
                             ->label('Correo electrónico de contacto')
                             ->email()
@@ -119,14 +133,6 @@ class LocalConfiguracion extends Page implements HasForms
                             ->label('Instagram')
                             ->prefix('@')
                             ->maxLength(100),
-
-                        // El barrio no se edita a mano: lo completa la dirección elegida.
-                        Forms\Components\Select::make('localidad')
-                            ->label('Barrio (CABA)')
-                            ->helperText('Se completa solo con la dirección.')
-                            ->disabled()
-                            ->dehydrated(false)
-                            ->options($this->localidades()),
 
                         Forms\Components\Textarea::make('descripcion')
                             ->label('Descripción del local')

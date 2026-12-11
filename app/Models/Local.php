@@ -3,8 +3,6 @@
 namespace App\Models;
 
 use App\Enums\LocalStatus;
-use App\Models\Especialidad;
-use App\Models\Review;
 use App\Models\Subscriptions\Subscription;
 use App\Models\Therapists\Therapist;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -12,7 +10,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
-use Illuminate\Support\Collection;
 
 class Local extends Model
 {
@@ -23,6 +20,7 @@ class Local extends Model
     protected $fillable = [
         'nombre_local',
         'direccion',
+        'piso',
         'cuit',
         'telefono',
         'email',

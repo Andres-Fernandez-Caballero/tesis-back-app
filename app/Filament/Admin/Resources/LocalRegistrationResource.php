@@ -108,6 +108,9 @@ class LocalRegistrationResource extends Resource
                         Infolists\Components\TextEntry::make('direccion')
                             ->label('Dirección')
                             ->columnSpanFull(),
+                        Infolists\Components\TextEntry::make('piso')
+                            ->label('Piso / Depto.')
+                            ->placeholder('—'),
                         Infolists\Components\TextEntry::make('localidad')
                             ->label('Localidad (CABA)')
                             ->placeholder('—'),
@@ -262,6 +265,7 @@ class LocalRegistrationResource extends Resource
                         $local = Local::create([
                             'nombre_local' => $record->nombre_local,
                             'direccion' => $record->direccion,
+                            'piso' => $record->piso,
                             'cuit' => $record->cuit,
                             'telefono' => $record->telefono,
                             'email' => $record->email,
@@ -396,6 +400,7 @@ class LocalRegistrationResource extends Resource
                                 $local = Local::create([
                                     'nombre_local' => $record->nombre_local,
                                     'direccion' => $record->direccion,
+                                    'piso' => $record->piso,
                                     'cuit' => $record->cuit,
                                     'telefono' => $record->telefono,
                                     'email' => $record->email,

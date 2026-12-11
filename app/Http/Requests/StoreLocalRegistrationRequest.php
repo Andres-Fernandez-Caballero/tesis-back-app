@@ -51,6 +51,7 @@ class StoreLocalRegistrationRequest extends FormRequest
             'apellido' => 'required|string|max:100',
             'nombre_local' => 'required|string|max:200',
             'direccion' => 'required|string|max:300',
+            'piso' => 'nullable|string|max:30',
             'cuit' => ['required', 'string', 'regex:/^\d{11}$/', $this->notTaken('cuit', 'CUIT')],
             'instagram' => 'nullable|string|max:100',
             'email' => ['required', 'email', 'max:200', $this->notTaken('email', 'email')],

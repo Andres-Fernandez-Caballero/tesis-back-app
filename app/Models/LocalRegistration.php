@@ -13,6 +13,7 @@ class LocalRegistration extends Model
         'apellido',
         'nombre_local',
         'direccion',
+        'piso',
         'cuit',
         'instagram',
         'email',

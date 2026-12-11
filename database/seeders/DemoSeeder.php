@@ -65,7 +65,7 @@ class DemoSeeder extends Seeder
         ],
         [
             'nombre_local' => 'Zen Recoleta', 'email' => 'local3@gmail.com', 'cuit' => '30733333333',
-            'direccion' => 'Av. Las Heras 2100', 'localidad' => 'Recoleta', 'lat' => -34.5895246, 'lng' => -58.3949546,
+            'direccion' => 'Av. Las Heras 2100', 'piso' => '1° A', 'localidad' => 'Recoleta', 'lat' => -34.5895246, 'lng' => -58.3949546,
             'instagram' => 'zenrecoleta', 'slot' => 90,
             'descripcion' => 'Sesiones largas de 90 minutos con técnicas orientales: shiatsu, reflexología y masaje tailandés.',
             'especialidades' => ['Shiatsu' => 32000, 'Reflexología' => 28000, 'Masaje tailandés' => 35000],
@@ -141,6 +141,7 @@ class DemoSeeder extends Seeder
         $local = Local::updateOrCreate(['email' => $data['email']], [
             'nombre_local' => $data['nombre_local'],
             'direccion' => $data['direccion'],
+            'piso' => $data['piso'] ?? null,
             'localidad' => $data['localidad'],
             'cuit' => $data['cuit'],
             'telefono' => '11'.substr($data['cuit'], -8),

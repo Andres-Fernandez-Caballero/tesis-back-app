@@ -353,6 +353,11 @@
                         <input type="hidden" id="f-latitude" name="latitude">
                         <input type="hidden" id="f-longitude" name="longitude">
                     </div>
+                    <div class="form-group">
+                        <label for="f-piso">Piso / Depto. (opcional)</label>
+                        <input type="text" id="f-piso" name="piso" placeholder="Ej: 3° B" maxlength="30">
+                        <span class="field-error" id="error-piso"></span>
+                    </div>
                     <div class="direccion-mapa hidden" id="direccion-mapa-wrap">
                         <div id="direccion-mapa" class="direccion-mapa-canvas" aria-label="Ubicación del local en el mapa"></div>
                         <p class="field-hint">📍 Si el pin no quedó justo en tu local, elegí de nuevo la dirección con la altura exacta.</p>
@@ -497,6 +502,7 @@
                 email:        document.getElementById('f-email').value.trim(),
                 telefono:     document.getElementById('f-telefono').value.trim(),
                 descripcion:  document.getElementById('f-descripcion').value.trim(),
+                piso:         document.getElementById('f-piso').value.trim() || null,
                 localidad:    document.getElementById('f-localidad').value,
                 latitude:     latVal !== '' ? parseFloat(latVal) : null,
                 longitude:    lngVal !== '' ? parseFloat(lngVal) : null,
