@@ -31,6 +31,11 @@ class LocalConfiguracion extends Page implements HasForms
 
     public ?array $passwordData = [];
 
+    /** Coordenadas de la dirección elegida en el buscador de Google (las setea el JS). */
+    public ?float $latitudElegida = null;
+
+    public ?float $longitudElegida = null;
+
     public static function canAccess(): bool
     {
         return (auth()->user()?->hasRole(Role::SPA_OWNER) ?? false) && static::subscriptionIsActive();
@@ -94,6 +99,9 @@ class LocalConfiguracion extends Page implements HasForms
 
                         Forms\Components\TextInput::make('direccion')
                             ->label('Dirección')
+                            ->placeholder('Empezá a escribir: Av. Corrientes 1234')
+                            ->helperText('Elegí la dirección de la lista: el barrio y el mapa se completan solos.')
+                            ->autocomplete('off')
                             ->required()
                             ->maxLength(255)
                             ->columnSpanFull(),
@@ -180,13 +188,19 @@ class LocalConfiguracion extends Page implements HasForms
         // encuentra, se borran las coordenadas viejas (eran de otra dirección).
         $ubicado = true;
         if ($local->isDirty(['direccion', 'localidad']) || ! $local->latitude) {
-            $coords = app(\App\Services\Geo\GoogleGeocoder::class)->geocode($local->direccion, $local->localidad);
+            // Si la eligió en el buscador, se usan las coordenadas de la sugerencia
+            // (solo si caen en CABA); si no, se geocodifica la dirección escrita.
+            $coords = $this->latitudElegida !== null && $this->longitudElegida !== null
+                && \App\Services\Geo\CabaBounds::contains($this->latitudElegida, $this->longitudElegida)
+                ? ['lat' => $this->latitudElegida, 'lng' => $this->longitudElegida]
+                : app(\App\Services\Geo\GoogleGeocoder::class)->geocode($local->direccion, $local->localidad);
             $local->latitude = $coords['lat'] ?? null;
             $local->longitude = $coords['lng'] ?? null;
             $ubicado = $coords !== null;
         }
 
         $local->save();
+        $this->latitudElegida = $this->longitudElegida = null;
 
         if (! $ubicado) {
             Notification::make()->warning()

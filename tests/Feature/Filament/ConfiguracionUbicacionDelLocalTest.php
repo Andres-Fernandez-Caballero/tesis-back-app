@@ -82,4 +82,46 @@ class ConfiguracionUbicacionDelLocalTest extends TestCase
 
         $this->assertNull($this->local->fresh()->latitude);
     }
+
+    // CU015: en "Mi Local" la dirección se elige en el buscador de Google
+    // (como en la landing) y el pin usa las coordenadas de la sugerencia.
+
+    public function test_la_direccion_elegida_en_el_buscador_usa_sus_coordenadas_sin_geocodificar(): void
+    {
+        Http::fake();
+
+        Livewire::test(LocalConfiguracion::class)
+            ->fillForm(['direccion' => 'Defensa 900', 'localidad' => 'San Telmo'])
+            ->set('latitudElegida', -34.6205)
+            ->set('longitudElegida', -58.3712)
+            ->call('save')
+            ->assertNotified('Cambios guardados correctamente');
+
+        Http::assertNothingSent();
+        $this->local->refresh();
+        $this->assertEqualsWithDelta(-34.6205, (float) $this->local->latitude, 0.0001);
+        $this->assertEqualsWithDelta(-58.3712, (float) $this->local->longitude, 0.0001);
+    }
+
+    public function test_coordenadas_elegidas_fuera_de_caba_se_ignoran_y_se_geocodifica(): void
+    {
+        $this->fakeGoogle(['lat' => -34.6037, 'lng' => -58.3816]);
+
+        Livewire::test(LocalConfiguracion::class)
+            ->fillForm(['direccion' => 'Av. Corrientes 1234', 'localidad' => 'San Nicolás'])
+            ->set('latitudElegida', -34.4800)   // Vicente López
+            ->set('longitudElegida', -58.5000)
+            ->call('save');
+
+        $this->assertEqualsWithDelta(-34.6037, (float) $this->local->fresh()->latitude, 0.0001);
+    }
+
+    public function test_la_pagina_carga_el_buscador_de_direcciones_si_hay_clave_del_navegador(): void
+    {
+        config(['services.google.maps_browser_key' => 'browser-key']);
+
+        Livewire::test(LocalConfiguracion::class)
+            ->assertSeeHtml('direccion-caba.js')
+            ->assertSeeHtml('maps.googleapis.com/maps/api/js?key=browser-key');
+    }
 }
