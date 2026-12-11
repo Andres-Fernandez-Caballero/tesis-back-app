@@ -39,9 +39,17 @@
             @endif
 
             @unless ($subscription?->isActive())
-                <x-filament::button wire:click="pay" size="lg">
-                    Pagar suscripción
-                </x-filament::button>
+                <div class="flex flex-wrap gap-3">
+                    <x-filament::button wire:click="pay" size="lg">
+                        Pagar suscripción
+                    </x-filament::button>
+
+                    @if ($subscription)
+                        <x-filament::button wire:click="verificarPago" size="lg" color="gray" outlined>
+                            Ya pagué, verificar
+                        </x-filament::button>
+                    @endif
+                </div>
             @endunless
         </div>
     </x-filament::section>

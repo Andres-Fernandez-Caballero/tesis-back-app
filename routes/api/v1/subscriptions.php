@@ -20,9 +20,13 @@ Route::prefix('subscriptions')
         // GET /api/v1/subscriptions/mp-return?status=...&subscription_id=...
         // ─────────────────────────────────────────────────────────────────────
         Route::get('/mp-return', function (Request $request) {
-            $status = in_array($request->query('status'), ['success', 'failure', 'pending'], true)
-                ? $request->query('status')
-                : 'pending';
+            // MP agrega su propio ?status=approved|rejected|... a la back_url y
+            // pisa el nuestro, así que se aceptan los dos vocabularios.
+            $status = match ($request->query('status')) {
+                'success', 'approved' => 'success',
+                'failure', 'rejected' => 'failure',
+                default => 'pending',
+            };
             $subscriptionId = $request->query('subscription_id');
 
             Log::info('MercadoPago retorno desde checkout de suscripción', [

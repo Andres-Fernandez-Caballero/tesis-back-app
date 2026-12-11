@@ -168,6 +168,22 @@ class MercadoPagoWebhookHandler
         };
     }
 
+    /**
+     * Plan B del webhook para la suscripción del local: busca en MP los pagos
+     * aprobados ('subscription:{id}') y los procesa con las mismas
+     * validaciones e idempotencia que el webhook. Devuelve los estados.
+     *
+     * @return array<int, string>
+     */
+    public function syncSubscriptionPayments(\App\Models\Subscriptions\Subscription $subscription): array
+    {
+        return collect($this->mp->searchApprovedSubscriptionPaymentIds($subscription->id))
+            ->filter(fn ($id) => ctype_digit((string) $id))
+            ->map(fn ($id) => $this->processSubscriptionPayment((string) $id, null))
+            ->values()
+            ->all();
+    }
+
     private function processSubscriptionPayment(string $mpPaymentId, ?string $knownPreferenceId): string
     {
         if ($this->alreadyProcessed($mpPaymentId)) {

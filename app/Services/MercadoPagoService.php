@@ -185,6 +185,32 @@ class MercadoPagoService
             ->all();
     }
 
+    /**
+     * Ids de los pagos APROBADOS de una suscripción, buscados en MP por su
+     * external_reference ('subscription:{id}'). Plan B del webhook al volver
+     * al panel. Puede lanzar excepción si MP no responde.
+     *
+     * @return array<int, string>
+     */
+    public function searchApprovedSubscriptionPaymentIds(int $subscriptionId): array
+    {
+        MercadoPagoConfig::setAccessToken((string) config('mercadopago.access_token'));
+
+        $result = $this->paymentClient()->search(new MPSearchRequest(20, 0, [
+            'external_reference' => MercadoPagoReference::forSubscription($subscriptionId),
+            'status' => 'approved',
+            'sort' => 'date_created',
+            'criteria' => 'desc',
+        ]));
+
+        return collect($result->results ?? [])
+            ->filter(fn ($p) => data_get($p, 'status') === 'approved' && data_get($p, 'id') !== null)
+            ->map(fn ($p) => (string) data_get($p, 'id'))
+            ->unique()
+            ->values()
+            ->all();
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // Aplica un pago APROBADO de MP a una reserva (CU003). El webhook ya validó
     // que el pago corresponde a esta reserva y que el monto alcanza.
