@@ -141,6 +141,12 @@ class MercadoPagoWebhookHandler
             return 'reference_mismatch';
         }
 
+        if ($this->createdBefore($mpPayment, $localPayment->created_at)) {
+            Log::warning("MP webhook reservas: el pago #{$mpPaymentId} es anterior al checkout de la reserva #{$booking->id}; se ignora.");
+
+            return 'payment_before_checkout';
+        }
+
         if (! $this->amountCovers($mpPayment, (float) $localPayment->amount, $localPayment->currency)) {
             Log::warning("MP webhook reservas: el monto del pago #{$mpPaymentId} no cubre la reserva #{$booking->id}.", [
                 'pagado' => $mpPayment->transaction_amount ?? null,
@@ -225,6 +231,14 @@ class MercadoPagoWebhookHandler
                 ->first(),
         };
 
+        // Sin pago pendiente: puede ser un segundo pago del período que ya quedó pago.
+        if (! $payment && ! $reference->isLegacy()) {
+            $payment = SubscriptionPayment::where('subscription_id', $reference->id)
+                ->where('status', PaymentStatus::APPROVED)
+                ->latest('id')
+                ->first();
+        }
+
         if (! $payment) {
             Log::warning("MP webhook suscripciones: no se encontró el pago de suscripción del pago #{$mpPaymentId}.", [
                 'external_reference' => $mpPayment->external_reference ?? null,
@@ -240,9 +254,19 @@ class MercadoPagoWebhookHandler
             return 'reference_mismatch';
         }
 
+        if ($this->createdBefore($mpPayment, $payment->created_at)) {
+            Log::warning("MP webhook suscripciones: el pago #{$mpPaymentId} es anterior al checkout de la suscripción #{$payment->subscription_id}; se ignora.");
+
+            return 'payment_before_checkout';
+        }
+
         $status = $mpPayment->status ?? null;
 
         if ($status === 'approved') {
+            if ($payment->status === PaymentStatus::APPROVED && (string) $payment->external_id !== $mpPaymentId) {
+                return $this->refundDuplicateSubscriptionPayment($mpPaymentId, $payment);
+            }
+
             if (! $this->amountCovers($mpPayment, (float) $payment->amount, $payment->currency)) {
                 Log::warning("MP webhook suscripciones: el monto del pago #{$mpPaymentId} no cubre la suscripción #{$payment->subscription_id}.", [
                     'pagado' => $mpPayment->transaction_amount ?? null,
@@ -310,6 +334,55 @@ class MercadoPagoWebhookHandler
     }
 
     /** Webhook repetido de un pago ya aplicado: no hace falta ni consultar a MP. */
+    /**
+     * El local volvió a pagar un período que ya estaba pago (por ejemplo, porque
+     * el primer pago tardó en verse): se devuelve el 100% del pago extra y se
+     * marca como procesado para no devolverlo dos veces.
+     */
+    private function refundDuplicateSubscriptionPayment(string $mpPaymentId, SubscriptionPayment $payment): string
+    {
+        $outcome = $this->mp->refund($mpPaymentId);
+
+        if (! $outcome->successful) {
+            Log::error("MP webhook suscripciones: no se pudo devolver el pago duplicado #{$mpPaymentId} de la suscripción #{$payment->subscription_id}.", [
+                'error' => $outcome->error,
+            ]);
+
+            return 'duplicate_refund_failed';
+        }
+
+        ProcessedMercadoPagoPayment::claim($mpPaymentId, ProcessedMercadoPagoPayment::CONTEXT_SUBSCRIPTION, $payment->subscription_id);
+
+        Log::warning("MP webhook suscripciones: pago duplicado #{$mpPaymentId} de la suscripción #{$payment->subscription_id} devuelto al 100%.");
+
+        $payment->subscription?->local?->user?->notify(new \App\Notifications\UserNotification(
+            title: 'Te devolvimos un pago duplicado',
+            body: 'Tu suscripción de este mes ya estaba paga, así que te devolvimos el 100% del segundo pago por Mercado Pago. Puede demorar unos días hábiles en verse reflejado.',
+        ));
+
+        return 'duplicate_refunded';
+    }
+
+    /**
+     * ¿El pago de MP se creó antes que el checkout local? Entonces no es de
+     * este checkout (por ejemplo, viene de otra base con los mismos ids). Se
+     * tolera un desfase de 10 minutos entre relojes.
+     */
+    private function createdBefore(object $mpPayment, mixed $localCreatedAt): bool
+    {
+        $created = $mpPayment->date_created ?? null;
+
+        if (! $created || ! $localCreatedAt) {
+            return false;
+        }
+
+        try {
+            return \Illuminate\Support\Carbon::parse($created)->lt(\Illuminate\Support\Carbon::parse($localCreatedAt)->subMinutes(10));
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     private function alreadyProcessed(string $mpPaymentId): bool
     {
         return ProcessedMercadoPagoPayment::where('mp_payment_id', $mpPaymentId)->exists();
