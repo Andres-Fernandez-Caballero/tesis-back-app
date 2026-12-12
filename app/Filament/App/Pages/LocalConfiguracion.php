@@ -79,12 +79,19 @@ class LocalConfiguracion extends Page implements HasForms
                         Forms\Components\FileUpload::make('image')
                             ->label('Imagen del local')
                             ->image()
+                            // Editor para recortar y encuadrar: en la app se ve en la tarjeta del
+                            // listado y en la portada del detalle, los dos apaisados (2:1)
+                            ->imageEditor()
+                            ->imageCropAspectRatio('2:1')
+                            ->imageEditorAspectRatios(['2:1'])
+                            ->imageResizeTargetWidth('1200')
+                            ->imageResizeTargetHeight('600')
                             ->disk('public')
                             ->directory('locals/images')
                             ->maxSize(2048)
                             ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
                             ->imagePreviewHeight('200')
-                            ->helperText('Formatos permitidos: JPG, PNG, WEBP. Tamaño máximo: 2 MB.')
+                            ->helperText('Formatos permitidos: JPG, PNG, WEBP. Tamaño máximo: 2 MB. Después de elegirla, tocá el lápiz para recortarla y encuadrarla.')
                             ->columnSpanFull(),
                     ]),
 

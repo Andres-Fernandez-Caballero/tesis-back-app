@@ -104,6 +104,7 @@ class MasajistasResource extends Resource
                                 if (! $localId) {
                                     return [];
                                 }
+
                                 return Especialidad::where('local_id', $localId)
                                     ->orderBy('nombre')
                                     ->pluck('nombre', 'id')
@@ -122,12 +123,20 @@ class MasajistasResource extends Resource
                         Forms\Components\FileUpload::make('foto_url')
                             ->label('Foto del masajista')
                             ->image()
+                            // Editor para recortar y encuadrar: en la app se ve en un círculo
+                            ->imageEditor()
+                            ->circleCropper()
+                            ->imageCropAspectRatio('1:1')
+                            ->imageEditorAspectRatios(['1:1'])
+                            ->imageResizeTargetWidth('600')
+                            ->imageResizeTargetHeight('600')
+                            ->imageEditorEmptyFillColor('#ffffff')
                             ->disk('public')
                             ->directory('therapists/photos')
                             ->maxSize(2048)
                             ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
                             ->imagePreviewHeight('160')
-                            ->helperText('Formatos permitidos: JPG, PNG, WEBP. Tamaño máximo: 2 MB.')
+                            ->helperText('Formatos permitidos: JPG, PNG, WEBP. Tamaño máximo: 2 MB. Después de elegirla, tocá el lápiz para recortarla y encuadrarla.')
                             ->columnSpanFull(),
                     ]),
             ]);
@@ -185,13 +194,11 @@ class MasajistasResource extends Resource
                     ->label('Cambiar contraseña')
                     ->icon('heroicon-o-key')
                     ->color('warning')
-                    ->modalHeading(fn (MassageTherapist $record): string =>
-                        'Cambiar contraseña — ' . trim($record->nombre . ' ' . ($record->apellido ?? ''))
+                    ->modalHeading(fn (MassageTherapist $record): string => 'Cambiar contraseña — '.trim($record->nombre.' '.($record->apellido ?? ''))
                     )
-                    ->modalDescription(fn (MassageTherapist $record): string =>
-                        'Establecé una nueva contraseña para ' .
-                        trim($record->nombre . ' ' . ($record->apellido ?? '')) .
-                        ' (' . ($record->email ?? '—') . '). ' .
+                    ->modalDescription(fn (MassageTherapist $record): string => 'Establecé una nueva contraseña para '.
+                        trim($record->nombre.' '.($record->apellido ?? '')).
+                        ' ('.($record->email ?? '—').'). '.
                         'El masajista deberá cambiarla en su próximo acceso al portal.'
                     )
                     ->modalSubmitActionLabel('Guardar contraseña')
@@ -222,7 +229,7 @@ class MasajistasResource extends Resource
                         }
 
                         $record->user->update([
-                            'password'             => Hash::make($data['password']),
+                            'password' => Hash::make($data['password']),
                             'must_change_password' => true,
                         ]);
 
@@ -230,8 +237,8 @@ class MasajistasResource extends Resource
                             ->success()
                             ->title('Contraseña actualizada')
                             ->body(
-                                'La contraseña de ' .
-                                trim($record->nombre . ' ' . ($record->apellido ?? '')) .
+                                'La contraseña de '.
+                                trim($record->nombre.' '.($record->apellido ?? '')).
                                 ' fue actualizada. Deberá cambiarla en su próximo acceso.'
                             )
                             ->send();
@@ -261,9 +268,9 @@ class MasajistasResource extends Resource
     public static function getPages(): array
     {
         return [
-            'index'  => Pages\ListMasajistas::route('/'),
+            'index' => Pages\ListMasajistas::route('/'),
             'create' => Pages\CreateMasajista::route('/create'),
-            'edit'   => Pages\EditMasajista::route('/{record}/edit'),
+            'edit' => Pages\EditMasajista::route('/{record}/edit'),
         ];
     }
 }

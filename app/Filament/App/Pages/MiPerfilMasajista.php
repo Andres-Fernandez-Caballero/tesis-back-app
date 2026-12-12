@@ -52,12 +52,20 @@ class MiPerfilMasajista extends Page implements HasForms
                         Forms\Components\FileUpload::make('foto_url')
                             ->label('Foto')
                             ->image()
+                            // Editor para recortar y encuadrar: en la app se ve en un círculo
+                            ->imageEditor()
+                            ->circleCropper()
+                            ->imageCropAspectRatio('1:1')
+                            ->imageEditorAspectRatios(['1:1'])
+                            ->imageResizeTargetWidth('600')
+                            ->imageResizeTargetHeight('600')
+                            ->imageEditorEmptyFillColor('#ffffff')
                             ->disk('public')
                             ->directory('therapists/photos')
                             ->maxSize(2048)
                             ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
                             ->imagePreviewHeight('200')
-                            ->helperText('Formatos permitidos: JPG, PNG, WEBP. Tamaño máximo: 2 MB.')
+                            ->helperText('Formatos permitidos: JPG, PNG, WEBP. Tamaño máximo: 2 MB. Después de elegirla, tocá el lápiz para recortarla y encuadrarla.')
                             ->columnSpanFull(),
                     ]),
             ])
