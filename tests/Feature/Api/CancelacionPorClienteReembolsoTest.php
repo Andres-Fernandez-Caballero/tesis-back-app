@@ -250,7 +250,38 @@ class CancelacionPorClienteReembolsoTest extends TestCase
 
         Notification::assertSentTo($this->owner, UserNotification::class, $esAviso);
         Notification::assertSentTo($this->therapistUser, UserNotification::class, $esAviso);
-        Notification::assertNotSentTo($this->client, UserNotification::class);
+        // CU007 (12/12/2026): el cliente también recibe la constancia, con el reembolso.
+        Notification::assertSentTo($this->client, UserNotification::class, fn (UserNotification $n) => $n->title === 'Turno cancelado'
+            && $n->body === 'Cancelaste tu turno del 13/12/2026 a las 10:00. Te reembolsamos el 100% ($100) por Mercado Pago; puede demorar unos días hábiles en verse reflejado.');
+    }
+
+    // CU007: si el reembolso automático falla, la constancia del cliente dice que se va a procesar.
+    public function test_si_el_reembolso_falla_el_cliente_recibe_la_constancia_con_el_reembolso_pendiente()
+    {
+        $this->fakeRefunds(RefundOutcome::failure('Unauthorized use of live credentials'));
+        $booking = $this->crearReserva(BookingConfirmed::$name, Carbon::parse('2026-12-10 14:00'));
+        $this->agregarPago($booking);
+
+        Sanctum::actingAs($this->client);
+
+        $this->postJson("/api/v1/bookings/{$booking->id}/cancel")->assertOk();
+
+        Notification::assertSentTo($this->client, UserNotification::class, fn (UserNotification $n) => $n->title === 'Turno cancelado'
+            && $n->body === 'Cancelaste tu turno del 10/12/2026 a las 14:00. Te corresponde el reembolso del 50% ($50): lo vamos a procesar a la brevedad.');
+    }
+
+    // CU007 sin pago: la constancia del cliente no menciona reembolso.
+    public function test_cliente_cancela_turno_sin_pago_recibe_la_constancia_sin_reembolso()
+    {
+        $this->fakeRefunds();
+        $booking = $this->crearReserva(BookingConfirmed::$name, Carbon::parse('2026-12-13 10:00'));
+
+        Sanctum::actingAs($this->client);
+
+        $this->postJson("/api/v1/bookings/{$booking->id}/cancel")->assertOk();
+
+        Notification::assertSentTo($this->client, UserNotification::class, fn (UserNotification $n) => $n->title === 'Turno cancelado'
+            && $n->body === 'Cancelaste tu turno del 13/12/2026 a las 10:00.');
     }
 
     // CU007 sin pago: igual se avisa al local y al masajista, sin reembolso.

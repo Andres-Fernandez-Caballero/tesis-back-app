@@ -477,6 +477,11 @@ class BookingCancellationService
                         body: "{$clientName} canceló su turno {$when}{$this->serviceSuffix($booking)}. El horario quedó libre.{$motivo}",
                     ));
                 }
+                // CU007 (12/12/2026): constancia para el cliente, con el reembolso que le corresponde.
+                $this->notifyMany([$booking->user], new UserNotification(
+                    title: 'Turno cancelado',
+                    body: "Cancelaste tu turno {$when}.".$this->clientRefundSentence($result),
+                ));
                 break;
 
             case BookingCancelledBy::LOCAL:
@@ -509,6 +514,20 @@ class BookingCancellationService
                 ));
                 break;
         }
+    }
+
+    /** Reembolso para la constancia del cliente que canceló (vacío si no había pago). */
+    private function clientRefundSentence(BookingCancellationResult $result): string
+    {
+        if ($result->refunded()) {
+            return " Te reembolsamos el {$result->percentage}% ({$result->formattedAmount()}) por Mercado Pago; puede demorar unos días hábiles en verse reflejado.";
+        }
+
+        if ($result->failed()) {
+            return " Te corresponde el reembolso del {$result->percentage}% ({$result->formattedAmount()}): lo vamos a procesar a la brevedad.";
+        }
+
+        return '';
     }
 
     private function clientNotice(Booking $booking, BookingCancelledBy $by, BookingCancellationResult $result, ?string $reason = null): UserNotification

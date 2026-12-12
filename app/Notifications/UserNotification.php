@@ -4,6 +4,7 @@ namespace App\Notifications;
 
 use App\Broadcasting\PushChannel;
 use App\Broadcasting\SafeMailChannel;
+use Filament\Notifications\Notification as FilamentNotification;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -55,13 +56,23 @@ class UserNotification extends Notification implements ShouldQueue
         ];
     }
 
+    /**
+     * Se guarda en el formato de Filament (format = filament) para que se vea en la
+     * campanita de los paneles, y con title/body/url/data para la app (API /notifications).
+     */
     public function toArray(object $notifiable): array
     {
-        return [
+        $filament = FilamentNotification::make()
+            ->title($this->title)
+            ->body($this->body)
+            ->icon('heroicon-o-bell')
+            ->getDatabaseMessage();
+
+        return array_merge($filament, [
             'title' => $this->title,
             'body' => $this->body,
             'url' => $this->url,
             'data' => $this->data,
-        ];
+        ]);
     }
 }
