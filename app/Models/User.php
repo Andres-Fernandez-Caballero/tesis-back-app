@@ -4,8 +4,9 @@ namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 
-use App\Models\Local;
+use App\Enums\Role;
 use App\Models\Users\States\AbstractUserState;
+use App\Models\Users\Traits\HasNotifications;
 use App\Models\Users\Traits\HasScore;
 use App\Models\Users\Traits\HasTherapist;
 use App\Models\Users\Traits\HasUserData;
@@ -19,20 +20,20 @@ use Illuminate\Support\Str;
 use Laravel\Sanctum\HasApiTokens;
 use Spatie\ModelStates\HasStates;
 use Spatie\Permission\Traits\HasRoles;
-use App\Enums\Role;
-use App\Models\Users\Traits\HasNotifications;
 
 class User extends Authenticatable implements FilamentUser, HasName
 {
     /** @use HasFactory<\Database\Factories\UserFactory> */
-    use HasFactory, Notifiable, HasApiTokens;
-    use HasRoles;
-    use HasUserFilamentConfig;
-    use HasStates;
-    use HasScore;
-    use HasUserData;
-    use HasTherapist;
+    use HasApiTokens, HasFactory, Notifiable;
+
     use HasNotifications;
+    use HasRoles;
+    use HasScore;
+    use HasStates;
+    use HasTherapist;
+    use HasUserData;
+    use HasUserFilamentConfig;
+
     /**
      * The attributes that are mass assignable.
      *
@@ -61,17 +62,36 @@ class User extends Authenticatable implements FilamentUser, HasName
      *
      * @return array<string, string>
      */
+    /**
+     * Si cambia la contraseña (desde el portal, la app, el reset del local o "olvidé mi contraseña"),
+     * se cierran las sesiones de la app con la contraseña vieja. Si el cambio lo hizo la propia app,
+     * esa sesión sigue abierta.
+     */
+    protected static function booted(): void
+    {
+        static::updated(function (User $user): void {
+            if (! $user->wasChanged('password')) {
+                return;
+            }
+
+            $current = auth()->user()?->is($user) ? auth()->user()->currentAccessToken() : null;
+
+            $user->tokens()
+                ->when($current instanceof \Laravel\Sanctum\PersonalAccessToken, fn ($q) => $q->whereKeyNot($current->getKey()))
+                ->delete();
+        });
+    }
+
     protected function casts(): array
     {
         return [
-            'email_verified_at'    => 'datetime',
-            'password'             => 'hashed',
-            'state'                => AbstractUserState::class,
-            'banned_to'            => 'datetime',
+            'email_verified_at' => 'datetime',
+            'password' => 'hashed',
+            'state' => AbstractUserState::class,
+            'banned_to' => 'datetime',
             'must_change_password' => 'boolean',
         ];
     }
-
 
     /**
      * Get the user's initials
@@ -80,7 +100,7 @@ class User extends Authenticatable implements FilamentUser, HasName
     {
         return Str::of($this->name)
             ->explode(' ')
-            ->map(fn(string $name) => Str::of($name)->substr(0, 1))
+            ->map(fn (string $name) => Str::of($name)->substr(0, 1))
             ->implode('');
     }
 
