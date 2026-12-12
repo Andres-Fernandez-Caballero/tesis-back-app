@@ -14,10 +14,13 @@ class BookingSettings extends Page implements HasForms
 {
     use InteractsWithForms;
 
-    protected static ?string $navigationIcon  = 'heroicon-o-cog-6-tooth';
+    protected static ?string $navigationIcon = 'heroicon-o-cog-6-tooth';
+
     protected static ?string $navigationLabel = 'Configuración de turnos';
-    protected static ?string $title           = 'Configuración de turnos';
-    protected static string  $view            = 'filament.admin.pages.booking-settings';
+
+    protected static ?string $title = 'Configuración de turnos';
+
+    protected static string $view = 'filament.admin.pages.booking-settings';
 
     public ?array $data = [];
 
@@ -26,7 +29,7 @@ class BookingSettings extends Page implements HasForms
         return $form
             ->schema([
                 Forms\Components\Section::make('Reprogramación de turnos')
-                    ->description('Controla cuántas veces puede reprogramarse un mismo turno. Regla del negocio (R4): una sola vez y con al menos 24 hs de anticipación.')
+                    ->description('Controla cuántas veces puede reprogramarse un mismo turno. Regla del negocio (R4): una sola vez, hasta 15 minutos después del inicio del turno. Si el cliente cancela un turno reprogramado, se le reembolsa el 50%.')
                     ->schema([
                         Forms\Components\TextInput::make('booking_max_reschedules')
                             ->label('Máximo de reprogramaciones por turno')

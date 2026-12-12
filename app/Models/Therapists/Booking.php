@@ -239,12 +239,24 @@ class Booking extends Model
     }
 
     /**
-     * Porcentaje del monto a reembolsar si se cancela ahora mismo: 100 si faltan
-     * 24hs o más para el turno, 50 si falta menos (incluye el mismo día).
+     * Porcentaje del monto a reembolsar si el cliente cancela ahora mismo:
+     * 100 si faltan 24hs o más para el turno (R2), 50 si falta menos (R3).
+     * Un turno que ya se reprogramó reembolsa siempre el 50% (R4, cambio del
+     * 12/12/2026): así reprogramar a último momento y después cancelar no da el 100%.
      */
     public function cancellationRefundPercentage(): int
     {
+        if ($this->wasRescheduled()) {
+            return 50;
+        }
+
         return now()->diffInHours($this->appointmentDateTime(), false) >= 24 ? 100 : 50;
+    }
+
+    /** ¿El cliente ya reprogramó este turno? */
+    public function wasRescheduled(): bool
+    {
+        return (int) $this->reschedule_count > 0;
     }
 
     /**
@@ -263,10 +275,10 @@ class Booking extends Model
 
     public const RESCHEDULE_BLOCKED_NO_REMAINING = 'sin_reprogramaciones';
 
-    public const RESCHEDULE_BLOCKED_LESS_THAN_24HS = 'menos_de_24hs';
+    public const RESCHEDULE_BLOCKED_STARTED = 'turno_empezado';
 
-    /** Anticipación mínima (en horas) para reprogramar un turno (R4). */
-    public const RESCHEDULE_MIN_HOURS_BEFORE = 24;
+    /** R4: minutos después del inicio del turno hasta los que todavía se puede reprogramar. */
+    public const RESCHEDULE_GRACE_MINUTES_AFTER_START = 15;
 
     /**
      * Máximo de reprogramaciones por turno. R4: el cliente puede reagendar una
@@ -283,18 +295,18 @@ class Booking extends Model
     }
 
     /**
-     * Fecha/hora límite para pedir la reprogramación: 24 hs antes del turno
-     * (de la fecha ACTUAL del turno). Exactamente 24 hs antes todavía se puede.
+     * Fecha/hora límite para pedir la reprogramación: 15 minutos después del
+     * inicio del turno (de la fecha ACTUAL). A los 15 minutos exactos todavía se puede.
      */
     public function rescheduleDeadline(): Carbon
     {
-        return $this->appointmentDateTime()->subHours(self::RESCHEDULE_MIN_HOURS_BEFORE);
+        return $this->appointmentDateTime()->addMinutes(self::RESCHEDULE_GRACE_MINUTES_AFTER_START);
     }
 
     /**
      * Motivo por el que el turno no se puede reprogramar ahora mismo, o null si
      * se puede: 'estado' (no está confirmado y pago), 'sin_reprogramaciones'
-     * (ya usó las permitidas) o 'menos_de_24hs' (R4).
+     * (ya usó las permitidas) o 'turno_empezado' (pasaron 15 minutos del inicio, R4).
      */
     public function rescheduleBlockedReason(): ?string
     {
@@ -308,7 +320,7 @@ class Booking extends Model
         }
 
         if (now()->gt($this->rescheduleDeadline())) {
-            return self::RESCHEDULE_BLOCKED_LESS_THAN_24HS;
+            return self::RESCHEDULE_BLOCKED_STARTED;
         }
 
         return null;

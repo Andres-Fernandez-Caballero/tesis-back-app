@@ -27,7 +27,8 @@ use Illuminate\Support\Facades\Mail;
  * Cancelación de turnos con reembolso automático por Mercado Pago (CU007, CU009).
  *
  * - R1: si cancela el local o el masajista se devuelve el 100%.
- * - R2/R3: si cancela el cliente, 100% con 24 hs o más de anticipación y 50% con menos.
+ * - R2/R3: si cancela el cliente, 100% con 24 hs o más de anticipación y 50% con menos
+ *   (R4: 50% siempre si el turno ya se había reprogramado).
  * - Pago aprobado tarde para un horario ocupado (M1): el sistema devuelve el 100%.
  *
  * - CU007: un turno cuya fecha/hora ya llegó no lo pueden cancelar el cliente, el
