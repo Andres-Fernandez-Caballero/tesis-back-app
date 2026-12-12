@@ -1,10 +1,7 @@
 <?php
 
-use App\Events\RegisterTherapistProcessed;
 use Illuminate\Auth\Events\Lockout;
-use Illuminate\Container\Attributes\Log;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Log as FacadesLog;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Session;
@@ -61,9 +58,7 @@ new #[Layout('components.layouts.auth')] class extends Component {
         RateLimiter::clear($this->throttleKey());
         Session::regenerate();
 
-        if (Auth::user())
-            event(new RegisterTherapistProcessed(Auth::user()));
-        else FacadesLog::info("no usuario");
+        // CU002: el login no manda mails (la bienvenida al masajista se manda al crearlo).
 
         if (Auth::user()->canAccessAdminPanel())
             redirect()->route('filament.admin.pages.dashboard');
