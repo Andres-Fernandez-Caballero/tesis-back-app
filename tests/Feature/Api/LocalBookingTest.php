@@ -163,6 +163,6 @@ class LocalBookingTest extends TestCase
         $response->assertJsonPath('data.remainingReschedules', 1);
         $response->assertJsonPath('data.originalDate', $date);
         $response->assertJsonPath('data.originalStartTime', '10:00:00'); // HH:MM:SS, igual que MySQL
-        $response->assertJsonPath('data.maxRescheduleAt', fn ($value) => str_starts_with($value, now()->addDay()->addHours(24)->toDateString()));
+        $response->assertJsonPath('data.maxRescheduleAt', fn ($value) => str_starts_with($value, now()->addDay()->addDays(14)->toDateString()));
     }
 }

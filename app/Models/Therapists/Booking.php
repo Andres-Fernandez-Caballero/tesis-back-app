@@ -259,15 +259,17 @@ class Booking extends Model
         return (int) $this->reschedule_count > 0;
     }
 
+    /** R4 (cambio del 12/12/2026): días hacia adelante, desde la fecha original, a los que se puede mover un turno. */
+    public const RESCHEDULE_MAX_DAYS_AFTER_ORIGINAL = 14;
+
     /**
      * Última fecha/hora hasta la que se puede mover un turno al reprogramarlo:
-     * 24hs después de la fecha/hora ORIGINAL (no de la actual), para que
-     * reprogramar lejos y después cancelar no sea una forma de forzar el 100%
-     * de reembolso.
+     * 14 días después de la fecha/hora ORIGINAL (no de la actual), para que
+     * reprogramar no sirva para patear el turno indefinidamente.
      */
     public function maxRescheduleDateTime(): Carbon
     {
-        return $this->originalAppointmentDateTime()->addHours(24);
+        return $this->originalAppointmentDateTime()->addDays(self::RESCHEDULE_MAX_DAYS_AFTER_ORIGINAL);
     }
 
     /** Motivos por los que un turno no se puede reprogramar (los expone la API). */

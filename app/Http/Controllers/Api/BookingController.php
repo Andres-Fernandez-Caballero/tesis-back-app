@@ -220,8 +220,8 @@ class BookingController extends Controller
      * El cliente reprograma un turno confirmado y pago (R4): una sola vez por
      * defecto (configurable en el panel admin), hasta 15 minutos después del
      * inicio del turno, y la nueva fecha no puede superar
-     * las 24hs posteriores a la fecha ORIGINAL del turno (evita reprogramar
-     * lejos y después cancelar para forzar el 100% de reembolso).
+     * los 14 días posteriores a la fecha ORIGINAL del turno (cancelar un turno
+     * reprogramado reembolsa el 50%, así que no sirve para forzar el 100%).
      */
     public function reschedule(Request $request, Booking $booking): JsonResponse
     {
@@ -263,7 +263,7 @@ class BookingController extends Controller
 
         if ($newDateTime->gt($booking->maxRescheduleDateTime())) {
             return response()->json([
-                'message' => 'La nueva fecha no puede ser más de 24 horas posteriores a la fecha original del turno.',
+                'message' => 'La nueva fecha no puede ser más de 14 días posterior a la fecha original del turno.',
             ], 422);
         }
 

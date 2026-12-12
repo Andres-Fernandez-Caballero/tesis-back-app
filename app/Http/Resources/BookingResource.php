@@ -37,7 +37,7 @@ class BookingResource extends JsonResource
             'cancellationRefundPercentage' => $this->resource->cancellationRefundPercentage(),
             'originalDate' => $this->original_date,
             'originalStartTime' => $this->original_start_time,
-            // Tope para reprogramar: 24hs después de la fecha/hora ORIGINAL del
+            // Tope para reprogramar: 14 días después de la fecha/hora ORIGINAL del
             // turno, no de la actual. Útil para limitar el datepicker en el front.
             'maxRescheduleAt' => $this->resource->maxRescheduleDateTime()->toIso8601String(),
             // CU014 2A: motivo de la cancelación y quién canceló (client|local|therapist|system).

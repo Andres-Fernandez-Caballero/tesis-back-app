@@ -125,10 +125,10 @@ class BookingRescheduleTest extends TestCase
         $response->assertJsonPath('data.remainingReschedules', 0);
         $response->assertJsonPath('data.canReschedule', false);
         $response->assertJsonPath('data.rescheduleBlockedReason', 'sin_reprogramaciones');
-        // Expone la fecha original (no la reprogramada) y el tope de 24hs desde esa fecha.
+        // Expone la fecha original (no la reprogramada) y el tope de 14 días desde esa fecha.
         $response->assertJsonPath('data.originalDate', '2026-12-10');
         $response->assertJsonPath('data.originalStartTime', '10:00:00'); // HH:MM:SS, igual que MySQL
-        $response->assertJsonPath('data.maxRescheduleAt', '2026-12-11T10:00:00-03:00');
+        $response->assertJsonPath('data.maxRescheduleAt', '2026-12-24T10:00:00-03:00');
 
         $booking->refresh();
         $this->assertEquals('14:00:00', $booking->start_time);
@@ -256,46 +256,48 @@ class BookingRescheduleTest extends TestCase
         $this->assertEquals(4, $booking->fresh()->reschedule_count);
     }
 
-    public function test_no_se_puede_reprogramar_mas_de_24hs_despues_de_la_fecha_original()
+    /** R4 (cambio del 12/12/2026): la nueva fecha puede quedar hasta 14 días después de la original. */
+    public function test_no_se_puede_reprogramar_mas_de_14_dias_despues_de_la_fecha_original()
     {
         $client = User::factory()->create();
         $booking = $this->createConfirmedPaidBooking($client, '2026-12-10', '10:00');
 
         Sanctum::actingAs($client);
 
-        // Original: 2026-12-10 10:00. Límite: 2026-12-11 10:00. Esto lo pasa por 1 minuto.
+        // Original: 2026-12-10 10:00. Límite: 2026-12-24 10:00. Esto lo pasa por 1 minuto.
         $response = $this->postJson("/api/v1/bookings/{$booking->id}/reschedule", [
-            'date' => '2026-12-11',
+            'date' => '2026-12-24',
             'start_time' => '10:01',
         ]);
 
         $response->assertStatus(422);
+        $response->assertJsonPath('message', 'La nueva fecha no puede ser más de 14 días posterior a la fecha original del turno.');
         $this->assertEquals('10:00:00', $booking->fresh()->start_time);
     }
 
-    public function test_el_limite_de_24hs_se_mide_desde_la_fecha_original_no_la_reprogramada()
+    public function test_el_limite_de_14_dias_se_mide_desde_la_fecha_original_no_la_reprogramada()
     {
         // Se habilitan 2 reprogramaciones para que el 422 venga del tope de
-        // +24hs desde la original y no de haber agotado la única reprogramación.
+        // +14 días desde la original y no de haber agotado la única reprogramación.
         Setting::set('booking_max_reschedules', '2');
 
         $client = User::factory()->create();
-        // Ya se reprogramó una vez, de 10:00 a 15:00 el mismo día.
-        $booking = $this->createConfirmedPaidBooking($client, '2026-12-10', '15:00', rescheduleCount: 1);
+        // Ya se reprogramó una vez, del 10/12 al 20/12.
+        $booking = $this->createConfirmedPaidBooking($client, '2026-12-20', '10:00', rescheduleCount: 1);
         $booking->update(['original_date' => '2026-12-10', 'original_start_time' => '10:00']);
 
         Sanctum::actingAs($client);
 
-        // Intenta reprogramar a 2026-12-11 11:00: son solo 2hs desde la fecha
-        // ACTUAL (15:00), pero 25hs desde la ORIGINAL (10:00) -> debe rechazarse.
+        // Intenta reprogramar al 25/12: son 5 días desde la fecha ACTUAL,
+        // pero 15 desde la ORIGINAL -> debe rechazarse.
         $response = $this->postJson("/api/v1/bookings/{$booking->id}/reschedule", [
-            'date' => '2026-12-11',
-            'start_time' => '11:00',
+            'date' => '2026-12-25',
+            'start_time' => '10:00',
         ]);
 
         $response->assertStatus(422);
-        $response->assertJsonPath('message', 'La nueva fecha no puede ser más de 24 horas posteriores a la fecha original del turno.');
-        $this->assertEquals('15:00:00', $booking->fresh()->start_time);
+        $response->assertJsonPath('message', 'La nueva fecha no puede ser más de 14 días posterior a la fecha original del turno.');
+        $this->assertEquals('2026-12-20', $booking->fresh()->date);
     }
 
     public function test_no_se_puede_reprogramar_a_un_horario_ocupado_por_otro_turno()
@@ -384,21 +386,21 @@ class BookingRescheduleTest extends TestCase
             ->assertJsonValidationErrors(['date']);
     }
 
-    public function test_reprogramar_exactamente_al_limite_de_24hs_esta_permitido()
+    public function test_reprogramar_exactamente_al_limite_de_14_dias_esta_permitido()
     {
         $client = User::factory()->create();
         $booking = $this->createConfirmedPaidBooking($client, '2026-12-10', '10:00');
 
         Sanctum::actingAs($client);
 
-        // Original: 2026-12-10 10:00. Límite: 2026-12-11 10:00 exacto -> permitido (no es "más de" 24hs).
+        // Original: 2026-12-10 10:00. Límite: 2026-12-24 10:00 exacto -> permitido (no es "más de" 14 días).
         $response = $this->postJson("/api/v1/bookings/{$booking->id}/reschedule", [
-            'date' => '2026-12-11',
+            'date' => '2026-12-24',
             'start_time' => '10:00',
         ]);
 
         $response->assertStatus(200);
-        $this->assertEquals('2026-12-11', $booking->fresh()->date);
+        $this->assertEquals('2026-12-24', $booking->fresh()->date);
     }
 
     // ──────────────────────────────────────────────────────────────────────
