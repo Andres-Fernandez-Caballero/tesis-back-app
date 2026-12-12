@@ -4,8 +4,7 @@ namespace App\Listeners;
 
 use App\Events\RegisterClientProcessed;
 use App\Mail\WelcomeClientMail;
-use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
 class SendEmailNotificationCreateClient
@@ -23,6 +22,11 @@ class SendEmailNotificationCreateClient
      */
     public function handle(RegisterClientProcessed $event): void
     {
-        Mail::to($event->user->email)->send(new WelcomeClientMail($event->user));
+        // CU001: si el mail falla (p. ej. sin cupo) la cuenta igual queda creada y el registro responde bien.
+        try {
+            Mail::to($event->user->email)->send(new WelcomeClientMail($event->user));
+        } catch (\Throwable $e) {
+            Log::warning('No se pudo enviar el mail de bienvenida', ['user_id' => $event->user->id, 'error' => $e->getMessage()]);
+        }
     }
 }
