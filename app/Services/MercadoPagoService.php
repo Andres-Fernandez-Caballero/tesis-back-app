@@ -377,7 +377,7 @@ class MercadoPagoService
 
         $when = "del {$booking->displayDate()} a las {$booking->displayStartTime()}";
 
-        $booking->user?->notify(new UserNotification(
+        $this->notifySafely([$booking->user], new UserNotification(
             title: 'Pago Aprobado',
             body: "¡Listo! Tu pago fue aprobado y tu turno {$when} está confirmado.",
         ));
@@ -395,8 +395,23 @@ class MercadoPagoService
                 body: "{$clientName} reservó y pagó un turno {$when}{$service}.",
             );
 
-        foreach (array_filter([$booking->local?->user, $booking->therapist?->user]) as $user) {
-            $user->notify(clone $notice);
+        $this->notifySafely([$booking->local?->user, $booking->therapist?->user], $notice);
+    }
+
+    /**
+     * Avisa a cada destinatario sin que un fallo de envío (p. ej. el mail sin cupo)
+     * corte el procesamiento del pago ni deje sin aviso a los demás.
+     *
+     * @param  array<int, \App\Models\User|null>  $users
+     */
+    private function notifySafely(array $users, UserNotification $notification): void
+    {
+        foreach (array_filter($users) as $user) {
+            try {
+                $user->notify(clone $notification);
+            } catch (\Throwable $e) {
+                Log::warning('No se pudo enviar un aviso de pago', ['user_id' => $user->id, 'title' => $notification->title, 'error' => $e->getMessage()]);
+            }
         }
     }
 
@@ -610,12 +625,10 @@ class MercadoPagoService
         });
 
         if ($processed) {
-            $subscription->local->user?->notify(
-                new UserNotification(
-                    title: 'Pago de suscripción aprobado',
-                    body: 'Tu suscripción fue activada correctamente. ¡Gracias por confiar en BodyFix!'
-                )
-            );
+            $this->notifySafely([$subscription->local->user], new UserNotification(
+                title: 'Pago de suscripción aprobado',
+                body: 'Tu suscripción fue activada correctamente. ¡Gracias por confiar en BodyFix!'
+            ));
         }
 
         return $processed;

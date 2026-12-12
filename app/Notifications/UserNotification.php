@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Broadcasting\PushChannel;
+use App\Broadcasting\SafeMailChannel;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -21,9 +22,13 @@ class UserNotification extends Notification implements ShouldQueue
         public array $data = [],
     ) {}
 
+    /**
+     * El mail va último: los avisos se mandan en el momento (sin cola en el hosting),
+     * y si el correo falla (p. ej. sin cupo) igual tienen que quedar en la app y en el push.
+     */
     public function via(object $notifiable): array
     {
-        return ['mail', 'database', PushChannel::class];
+        return ['database', PushChannel::class, SafeMailChannel::class];
     }
 
     public function toMail(object $notifiable): MailMessage
@@ -44,9 +49,9 @@ class UserNotification extends Notification implements ShouldQueue
     {
         return [
             'title' => $this->title,
-            'body'  => $this->body,
-            'url'   => $this->url,
-            'data'  => $this->data,
+            'body' => $this->body,
+            'url' => $this->url,
+            'data' => $this->data,
         ];
     }
 
@@ -54,9 +59,9 @@ class UserNotification extends Notification implements ShouldQueue
     {
         return [
             'title' => $this->title,
-            'body'  => $this->body,
-            'url'   => $this->url,
-            'data'  => $this->data,
+            'body' => $this->body,
+            'url' => $this->url,
+            'data' => $this->data,
         ];
     }
 }
