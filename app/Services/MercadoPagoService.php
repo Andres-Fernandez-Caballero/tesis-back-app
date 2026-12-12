@@ -270,7 +270,7 @@ class MercadoPagoService
             $payment->update([
                 'external_id' => $mpPaymentId ?? $payment->external_id,
                 'paid_at' => now(),
-                'payment_data' => $mpPayment ? $this->paymentSnapshot($mpPayment) : $payment->payment_data,
+                'payment_data' => $mpPayment ? $this->paymentSnapshot($mpPayment, $payment->payment_data) : $payment->payment_data,
             ]);
             $locked->transaction->markPaymentAsPaid($payment->id);
 
@@ -352,7 +352,7 @@ class MercadoPagoService
             'external_id' => $mpPaymentId,
             'payment_status' => PaymentStatus::APPROVED,
             'paid_at' => now(),
-            'payment_data' => $mpPayment ? $this->paymentSnapshot($mpPayment) : null,
+            'payment_data' => $mpPayment ? $this->paymentSnapshot($mpPayment, $payment->payment_data) : null,
         ];
 
         if (in_array($payment->payment_status, [PaymentStatus::PENDING, PaymentStatus::FAILED], true)) {
@@ -400,10 +400,16 @@ class MercadoPagoService
         }
     }
 
-    /** Datos del pago de MP que conviene guardar para auditoría. */
-    private function paymentSnapshot(object $mpPayment): array
+    /**
+     * Datos del pago de MP que conviene guardar para auditoría. Conserva la
+     * plataforma y la URL de retorno del checkout: el webhook suele llegar
+     * antes que el navegador, y mp-return las necesita para volver a la app.
+     */
+    private function paymentSnapshot(object $mpPayment, ?array $previous = null): array
     {
         return array_filter([
+            'platform' => $previous['platform'] ?? null,
+            'return_url' => $previous['return_url'] ?? null,
             'id' => $mpPayment->id ?? null,
             'status' => $mpPayment->status ?? null,
             'status_detail' => $mpPayment->status_detail ?? null,
@@ -591,7 +597,7 @@ class MercadoPagoService
                 'status' => PaymentStatus::APPROVED,
                 'paid_at' => now(),
                 'external_id' => $mpPaymentId ?? $successPayment->external_id,
-                'payment_data' => $mpPayment ? $this->paymentSnapshot($mpPayment) : $successPayment->payment_data,
+                'payment_data' => $mpPayment ? $this->paymentSnapshot($mpPayment, $successPayment->payment_data) : $successPayment->payment_data,
             ]);
 
             $subscription->update([
