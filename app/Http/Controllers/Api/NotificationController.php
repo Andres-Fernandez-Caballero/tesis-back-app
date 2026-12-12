@@ -30,9 +30,9 @@ class NotificationController extends Controller
     {
         $data = $request->validate([
             'user_id' => ['required', 'integer', 'exists:users,id'],
-            'title'   => ['nullable', 'string', 'max:120'],
-            'body'    => ['nullable', 'string', 'max:500'],
-            'url'     => ['nullable', 'string', 'max:255'],
+            'title' => ['nullable', 'string', 'max:120'],
+            'body' => ['nullable', 'string', 'max:500'],
+            'url' => ['nullable', 'string', 'max:255'],
         ]);
 
         $user = User::findOrFail($data['user_id']);
@@ -53,6 +53,22 @@ class NotificationController extends Controller
             ->json(['message' => 'Notification sent successfully']);
     }
 
+    /** Borra un aviso propio (campanita). */
+    public function destroy(Request $request, string $id)
+    {
+        $request->user()->notifications()->whereKey($id)->firstOrFail()->delete();
+
+        return response()->json(['message' => 'Aviso borrado']);
+    }
+
+    /** Borra todos los avisos propios (campanita). */
+    public function destroyAll(Request $request)
+    {
+        $request->user()->notifications()->delete();
+
+        return response()->json(['message' => 'Avisos borrados']);
+    }
+
     public function getNotifications(Request $request)
     {
         $user = $request->user();
@@ -66,7 +82,7 @@ class NotificationController extends Controller
             ->additional([
                 'meta' => [
                     'unreadCount' => $user->unreadNotifications()->count(),
-                ]
+                ],
             ])
             ->response();
     }
@@ -75,11 +91,12 @@ class NotificationController extends Controller
     {
         $user = $request->user();
         $unreadNotifications = $user->unreadNotifications()->latest()->limit(5)->get();
+
         return NotificationResource::collection($unreadNotifications)
             ->additional([
                 'meta' => [
                     'unread_count' => $user->unreadNotifications()->count(),
-                ]
+                ],
             ]);
     }
 
@@ -109,7 +126,7 @@ class NotificationController extends Controller
 
         return response(
             [
-                "message" => "All Notifications was marked"
+                'message' => 'All Notifications was marked',
             ],
         );
     }
@@ -119,8 +136,8 @@ class NotificationController extends Controller
         $countNotRead = $request->user()->unreadNotifications()->count();
 
         return response([
-            "message" => "ok",
-            "count" => $countNotRead,
+            'message' => 'ok',
+            'count' => $countNotRead,
         ]);
     }
 }
