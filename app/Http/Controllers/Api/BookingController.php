@@ -218,7 +218,7 @@ class BookingController extends Controller
      * POST /api/v1/bookings/{booking}/reschedule  { date, start_time }
      *
      * El cliente reprograma un turno confirmado y pago (R4): una sola vez por
-     * defecto (configurable en el panel admin), hasta 15 minutos después del
+     * defecto (configurable en el panel admin), hasta 12 horas antes del
      * inicio del turno, y la nueva fecha no puede superar
      * los 14 días posteriores a la fecha ORIGINAL del turno (cancelar un turno
      * reprogramado reembolsa el 50%, así que no sirve para forzar el 100%).
@@ -235,7 +235,7 @@ class BookingController extends Controller
                     Booking::RESCHEDULE_BLOCKED_NO_REMAINING => $booking->maxReschedules() === 1
                         ? 'Ya usaste tu reprogramación para este turno.'
                         : 'Ya usaste todas las reprogramaciones permitidas para este turno.',
-                    Booking::RESCHEDULE_BLOCKED_STARTED => 'Solo podés reprogramar hasta 15 minutos después de que empiece el turno.',
+                    Booking::RESCHEDULE_BLOCKED_TOO_LATE => 'Solo podés reprogramar el turno hasta 12 horas antes de que empiece.',
                     default => 'Este turno no se puede reprogramar: tiene que estar confirmado y pago.',
                 },
                 'reason' => $reason,

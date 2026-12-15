@@ -29,7 +29,7 @@ class BookingSettings extends Page implements HasForms
         return $form
             ->schema([
                 Forms\Components\Section::make('Reprogramación de turnos')
-                    ->description('Controla cuántas veces puede reprogramarse un mismo turno. Regla del negocio (R4): una sola vez, hasta 15 minutos después del inicio del turno, a una fecha de como máximo 14 días después de la original. Si el cliente cancela un turno reprogramado, se le reembolsa el 50%.')
+                    ->description('Controla cuántas veces puede reprogramarse un mismo turno. Regla del negocio (R4): una sola vez, hasta 12 horas antes del inicio del turno, a una fecha de como máximo 14 días después de la original. Si el cliente cancela un turno reprogramado, se le reembolsa el 50%.')
                     ->schema([
                         Forms\Components\TextInput::make('booking_max_reschedules')
                             ->label('Máximo de reprogramaciones por turno')

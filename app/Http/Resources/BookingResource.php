@@ -28,10 +28,10 @@ class BookingResource extends JsonResource
             'notes' => $this->notes,
             'remainingReschedules' => $this->resource->remainingReschedules(),
             // R4: la app usa esto para mostrar/deshabilitar "Reprogramar" sin
-            // recalcular. Motivo: 'estado' | 'sin_reprogramaciones' | 'turno_empezado' | null.
+            // recalcular. Motivo: 'estado' | 'sin_reprogramaciones' | 'menos_de_12_horas' | null.
             'canReschedule' => $this->resource->canBeRescheduled(),
             'rescheduleBlockedReason' => $this->resource->rescheduleBlockedReason(),
-            // Hasta cuándo se puede pedir la reprogramación (15 minutos después del inicio).
+            // Hasta cuándo se puede pedir la reprogramación (12 horas antes del inicio).
             'rescheduleDeadlineAt' => $this->resource->rescheduleDeadline()->toIso8601String(),
             // R2/R3/R4: % que se le devolvería al cliente si cancela ahora (la app lo muestra al cancelar).
             'cancellationRefundPercentage' => $this->resource->cancellationRefundPercentage(),

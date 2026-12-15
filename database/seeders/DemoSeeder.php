@@ -201,7 +201,7 @@ class DemoSeeder extends Seeder
         // Próximo, con 3 días de anticipación: se cancela al 100% (R2) y se puede reprogramar (R4).
         $this->turno($cliente, $palermo, 0, $this->diaHabil(3)->setTime(11, 0), 'confirmed');
 
-        // Mañana a las 18: si se cancela hoy, reembolso del 50% (R3) y ya no se puede reprogramar.
+        // Mañana a las 18: si se cancela hoy, reembolso del 50% (R3); se puede reprogramar hasta las 6 de ese día (12 hs antes, R4).
         $this->turno($cliente, $belgrano, 0, $this->diaHabil(1)->setTime(18, 0), 'confirmed');
 
         // Finalizado hace 3 horas: aparece "Calificar" (CU010, 48 hs).

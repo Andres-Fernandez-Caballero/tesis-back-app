@@ -277,10 +277,10 @@ class Booking extends Model
 
     public const RESCHEDULE_BLOCKED_NO_REMAINING = 'sin_reprogramaciones';
 
-    public const RESCHEDULE_BLOCKED_STARTED = 'turno_empezado';
+    public const RESCHEDULE_BLOCKED_TOO_LATE = 'menos_de_12_horas';
 
-    /** R4: minutos después del inicio del turno hasta los que todavía se puede reprogramar. */
-    public const RESCHEDULE_GRACE_MINUTES_AFTER_START = 15;
+    /** R4 (14/12/2026): horas antes del inicio del turno a partir de las cuales ya no se puede reprogramar. */
+    public const RESCHEDULE_MIN_HOURS_BEFORE_START = 12;
 
     /**
      * Máximo de reprogramaciones por turno. R4: el cliente puede reagendar una
@@ -297,18 +297,18 @@ class Booking extends Model
     }
 
     /**
-     * Fecha/hora límite para pedir la reprogramación: 15 minutos después del
-     * inicio del turno (de la fecha ACTUAL). A los 15 minutos exactos todavía se puede.
+     * Fecha/hora límite para pedir la reprogramación: 12 horas antes del
+     * inicio del turno (de la fecha ACTUAL). Al llegar a ese momento ya no se puede.
      */
     public function rescheduleDeadline(): Carbon
     {
-        return $this->appointmentDateTime()->addMinutes(self::RESCHEDULE_GRACE_MINUTES_AFTER_START);
+        return $this->appointmentDateTime()->subHours(self::RESCHEDULE_MIN_HOURS_BEFORE_START);
     }
 
     /**
      * Motivo por el que el turno no se puede reprogramar ahora mismo, o null si
      * se puede: 'estado' (no está confirmado y pago), 'sin_reprogramaciones'
-     * (ya usó las permitidas) o 'turno_empezado' (pasaron 15 minutos del inicio, R4).
+     * (ya usó las permitidas) o 'menos_de_12_horas' (faltan 12 horas o menos, R4).
      */
     public function rescheduleBlockedReason(): ?string
     {
@@ -321,8 +321,8 @@ class Booking extends Model
             return self::RESCHEDULE_BLOCKED_NO_REMAINING;
         }
 
-        if (now()->gt($this->rescheduleDeadline())) {
-            return self::RESCHEDULE_BLOCKED_STARTED;
+        if (now()->gte($this->rescheduleDeadline())) {
+            return self::RESCHEDULE_BLOCKED_TOO_LATE;
         }
 
         return null;

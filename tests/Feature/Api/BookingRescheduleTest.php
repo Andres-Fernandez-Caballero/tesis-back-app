@@ -404,11 +404,11 @@ class BookingRescheduleTest extends TestCase
     }
 
     // ──────────────────────────────────────────────────────────────────────
-    // R4 (cambio del 12/12/2026): se puede reprogramar hasta 15 minutos
-    // después de que empezó el turno (CU003)
+    // R4 (cambio del 14/12/2026): se puede reprogramar solo hasta 12 horas
+    // antes de que empiece el turno (CU025). Al llegar a las 12 horas ya no.
     // ──────────────────────────────────────────────────────────────────────
 
-    /** CU003 / R4, flujo principal: faltan 48 hs -> se reprograma. */
+    /** CU025 / R4, flujo principal: faltan 48 hs -> se reprograma. */
     public function test_cliente_puede_reprogramar_con_48hs_de_anticipacion()
     {
         $client = User::factory()->create();
@@ -419,7 +419,7 @@ class BookingRescheduleTest extends TestCase
         $this->getJson('/api/v1/bookings/client')
             ->assertJsonPath('data.0.canReschedule', true)
             ->assertJsonPath('data.0.rescheduleBlockedReason', null)
-            ->assertJsonPath('data.0.rescheduleDeadlineAt', '2026-12-10T10:15:00-03:00');
+            ->assertJsonPath('data.0.rescheduleDeadlineAt', '2026-12-09T22:00:00-03:00');
 
         $this->postJson("/api/v1/bookings/{$booking->id}/reschedule", [
             'date' => '2026-12-10',
@@ -429,13 +429,13 @@ class BookingRescheduleTest extends TestCase
         $this->assertEquals('15:00:00', $booking->fresh()->start_time);
     }
 
-    /** CU003 / R4: faltando 1 hora (menos de 24 hs) ya se puede reprogramar. */
-    public function test_cliente_puede_reprogramar_faltando_menos_de_24hs()
+    /** CU025 / R4: faltando 13 hs (menos de 24 hs pero más de 12) todavía se puede. */
+    public function test_cliente_puede_reprogramar_faltando_13_horas()
     {
         $client = User::factory()->create();
         $booking = $this->createConfirmedPaidBooking($client, '2026-12-10', '10:00');
 
-        $this->travelTo('2026-12-10 09:00:00');
+        $this->travelTo('2026-12-09 21:00:00');
         Sanctum::actingAs($client);
 
         $this->getJson('/api/v1/bookings/client')
@@ -449,58 +449,70 @@ class BookingRescheduleTest extends TestCase
         $this->assertEquals('15:00:00', $booking->fresh()->start_time);
     }
 
-    /** CU003 / R4, borde: a los 15 minutos exactos de empezado todavía se puede. */
-    public function test_cliente_puede_reprogramar_hasta_15_minutos_despues_del_inicio()
+    /** CU025 / R4, borde: faltando 12 horas y 1 minuto todavía se puede. */
+    public function test_cliente_puede_reprogramar_un_minuto_antes_del_limite_de_12_horas()
     {
         $client = User::factory()->create();
         $booking = $this->createConfirmedPaidBooking($client, '2026-12-10', '10:00');
 
-        $this->travelTo('2026-12-10 10:15:00');
-        Sanctum::actingAs($client);
+        $this->travelTo('2026-12-09 21:59:00');
 
-        $this->assertTrue($booking->canBeRescheduled());
-
-        $this->postJson("/api/v1/bookings/{$booking->id}/reschedule", [
-            'date' => '2026-12-10',
-            'start_time' => '15:00',
-        ])->assertStatus(200);
-
-        $this->assertEquals('15:00:00', $booking->fresh()->start_time);
+        $this->assertTrue($booking->fresh()->canBeRescheduled());
     }
 
-    /** CU003 / R4, flujo alternativo: a los 16 minutos de empezado -> 422 con mensaje claro. */
-    public function test_cliente_no_puede_reprogramar_pasados_15_minutos_del_inicio()
+    /** CU025 / R4, flujo alternativo: al llegar a las 12 horas previas -> 422 con mensaje claro. */
+    public function test_cliente_no_puede_reprogramar_al_llegar_a_las_12_horas_previas()
     {
         $client = User::factory()->create();
         $booking = $this->createConfirmedPaidBooking($client, '2026-12-10', '10:00');
 
-        $this->travelTo('2026-12-10 10:16:00');
+        $this->travelTo('2026-12-09 22:00:00');
         Sanctum::actingAs($client);
 
         $this->getJson('/api/v1/bookings/client')
             ->assertJsonPath('data.0.canReschedule', false)
-            ->assertJsonPath('data.0.rescheduleBlockedReason', 'turno_empezado');
+            ->assertJsonPath('data.0.rescheduleBlockedReason', 'menos_de_12_horas');
 
         $response = $this->postJson("/api/v1/bookings/{$booking->id}/reschedule", [
-            'date' => '2026-12-10',
+            'date' => '2026-12-11',
             'start_time' => '15:00',
         ]);
 
         $response->assertStatus(422);
-        $response->assertJsonPath('message', 'Solo podés reprogramar hasta 15 minutos después de que empiece el turno.');
-        $response->assertJsonPath('reason', 'turno_empezado');
-        $this->assertEquals('10:00:00', $booking->fresh()->start_time);
+        $response->assertJsonPath('message', 'Solo podés reprogramar el turno hasta 12 horas antes de que empiece.');
+        $response->assertJsonPath('reason', 'menos_de_12_horas');
+        $this->assertEquals('2026-12-10', $booking->fresh()->date);
         $this->assertEquals(0, $booking->fresh()->reschedule_count);
     }
 
-    /** CU003 / R4: un turno ya finalizado no se reprograma aunque estén dentro de los 15 minutos. */
-    public function test_no_se_puede_reprogramar_un_turno_finalizado_dentro_de_los_15_minutos()
+    /** CU025 / R4, flujo alternativo: faltando 1 hora ya no se puede. */
+    public function test_cliente_no_puede_reprogramar_faltando_1_hora()
+    {
+        $client = User::factory()->create();
+        $booking = $this->createConfirmedPaidBooking($client, '2026-12-10', '10:00');
+
+        $this->travelTo('2026-12-10 09:00:00');
+
+        $this->assertEquals('menos_de_12_horas', $booking->fresh()->rescheduleBlockedReason());
+    }
+
+    /** CU025 / R4, flujo alternativo: con el turno ya empezado tampoco se puede. */
+    public function test_cliente_no_puede_reprogramar_un_turno_ya_empezado()
+    {
+        $client = User::factory()->create();
+        $booking = $this->createConfirmedPaidBooking($client, '2026-12-10', '10:00');
+
+        $this->travelTo('2026-12-10 10:10:00');
+
+        $this->assertEquals('menos_de_12_horas', $booking->fresh()->rescheduleBlockedReason());
+    }
+
+    /** CU025 / R4: un turno ya finalizado no se reprograma (falla por estado). */
+    public function test_no_se_puede_reprogramar_un_turno_finalizado()
     {
         $client = User::factory()->create();
         $booking = $this->createConfirmedPaidBooking($client, '2026-12-10', '10:00');
         $booking->update(['state' => \App\Models\Therapists\States\Booking\BookingCompleted::$name]);
-
-        $this->travelTo('2026-12-10 10:05:00');
 
         $this->assertEquals('estado', $booking->fresh()->rescheduleBlockedReason());
     }
@@ -554,7 +566,7 @@ class BookingRescheduleTest extends TestCase
         Mail::assertSent(BookingRefundNoticeMail::class, fn ($mail) => $mail->refundPercentage === 50);
     }
 
-    /** CU007 + R3/R4: el hueco del último momento queda cerrado (reprograma faltando 1 h y cancela). */
+    /** CU007 + R3/R4: reprogramar sobre el límite (faltando 13 hs) y después cancelar reembolsa el 50%. */
     public function test_reprogramar_a_ultimo_momento_y_cancelar_reembolsa_el_50_por_ciento()
     {
         $this->seed(RoleSeeder::class);
@@ -565,7 +577,7 @@ class BookingRescheduleTest extends TestCase
         $client = User::factory()->create();
         $booking = $this->createConfirmedPaidBooking($client, '2026-12-10', '10:00');
 
-        $this->travelTo('2026-12-10 09:00:00');
+        $this->travelTo('2026-12-09 21:00:00');
         Sanctum::actingAs($client);
 
         $this->postJson("/api/v1/bookings/{$booking->id}/reschedule", [
