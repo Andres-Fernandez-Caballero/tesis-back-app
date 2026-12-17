@@ -19,8 +19,8 @@ class LocalConfiguracion extends Page implements HasForms
     use RequiresActiveSubscription;
     use UbicaDireccionDelLocal;
 
-    /** Cambio del 17/12/2026: estos datos solo los modifica el admin. */
-    public const AVISO_SOPORTE = 'Para modificar la dirección, el piso o el correo electrónico, contactate con soporte@bodyfix.com.';
+    /** Cambio del 17/12/2026: dirección y piso solo los modifica el admin. El correo no lo modifica nadie. */
+    public const AVISO_SOPORTE = 'Para modificar la dirección o el piso, contactate con soporte@bodyfix.com.';
 
     protected static ?string $navigationIcon = 'heroicon-o-building-storefront';
 
@@ -105,7 +105,7 @@ class LocalConfiguracion extends Page implements HasForms
                             ->tel()
                             ->maxLength(50),
 
-                        // Cambio del 17/12/2026: dirección, piso y correo los cambia solo el admin.
+                        // Cambio del 17/12/2026: dirección y piso los cambia solo el admin; el correo, nadie.
                         Forms\Components\Placeholder::make('aviso_soporte')
                             ->hiddenLabel()
                             ->content(self::AVISO_SOPORTE)

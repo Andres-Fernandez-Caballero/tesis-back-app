@@ -145,7 +145,7 @@ class LocalResource extends Resource
                 Tables\Actions\ViewAction::make()
                     ->label('Ver'),
 
-                // Cambio del 17/12/2026: solo el admin edita dirección, piso y correo.
+                // Cambio del 17/12/2026: solo el admin edita dirección y piso.
                 Tables\Actions\Action::make('editar')
                     ->label('Editar')
                     ->icon('heroicon-o-pencil-square')

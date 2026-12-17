@@ -13,12 +13,11 @@ use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Concerns\InteractsWithRecord;
 use Filament\Resources\Pages\Page;
-use Illuminate\Validation\Rule;
 
 /**
- * CU015/CU013 (cambio del 17/12/2026): solo el administrador cambia la dirección,
- * el piso y el correo de contacto de un local. El local lo pide a soporte.
- * El correo con el que el local inicia sesión (users.email) no se toca.
+ * CU015/CU013 (cambio del 17/12/2026): solo el administrador cambia la dirección
+ * y el piso de un local (el local lo pide a soporte). El correo electrónico no lo
+ * puede modificar nadie: ni siquiera está en este formulario.
  */
 class EditLocal extends Page implements HasForms
 {
@@ -36,7 +35,7 @@ class EditLocal extends Page implements HasForms
     {
         $this->record = $this->resolveRecord($record);
 
-        $this->form->fill($this->record->only(['direccion', 'piso', 'email', 'localidad']));
+        $this->form->fill($this->record->only(['direccion', 'piso', 'localidad']));
     }
 
     public function getTitle(): string
@@ -48,7 +47,7 @@ class EditLocal extends Page implements HasForms
     {
         return $form
             ->schema([
-                Forms\Components\Section::make('Datos que solo puede cambiar el administrador')
+                Forms\Components\Section::make('Datos del local')
                     ->columns(2)
                     ->schema([
                         Forms\Components\TextInput::make('direccion')
@@ -72,15 +71,6 @@ class EditLocal extends Page implements HasForms
                             ->dehydrated(false)
                             ->options(array_combine(BarriosCaba::all(), BarriosCaba::all())),
 
-                        Forms\Components\TextInput::make('email')
-                            ->label('Correo electrónico de contacto')
-                            ->helperText('No cambia el correo con el que el local inicia sesión.')
-                            ->email()
-                            ->required()
-                            ->maxLength(255)
-                            ->rules(fn () => [Rule::unique('locals', 'email')->ignore($this->record->getKey())])
-                            ->validationMessages(['unique' => 'Ya hay otro local con este correo electrónico.'])
-                            ->columnSpanFull(),
                     ]),
 
                 Forms\Components\Section::make('Ubicación en el mapa')
@@ -102,7 +92,6 @@ class EditLocal extends Page implements HasForms
         $local->fill([
             'direccion' => $state['direccion'],
             'piso' => filled($state['piso'] ?? null) ? $state['piso'] : null,
-            'email' => $state['email'],
         ]);
 
         $ubicado = $this->ubicarDireccion($local);

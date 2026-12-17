@@ -6,7 +6,6 @@ use App\Enums\Role;
 use App\Filament\Admin\Resources\LocalResource\Pages\EditLocal;
 use App\Filament\Admin\Resources\LocalResource\Pages\ListLocals;
 use App\Filament\App\Pages\LocalConfiguracion;
-use App\Models\Local;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -16,10 +15,10 @@ use Tests\Concerns\CreaReservaPagada;
 use Tests\TestCase;
 
 /**
- * CU015/CU013 (cambio del 17/12/2026): la dirección, el piso y el correo de
- * contacto del local solo los modifica el administrador. En "Mi local" quedan
- * bloqueados, con un aviso para pedir el cambio a soporte@bodyfix.com.
- * El correo con el que el local inicia sesión no cambia.
+ * CU015/CU013 (cambio del 17/12/2026): la dirección y el piso del local solo los
+ * modifica el administrador; en "Mi local" quedan bloqueados, con un aviso para
+ * pedir el cambio a soporte@bodyfix.com. El correo electrónico no lo puede
+ * modificar nadie: queda bloqueado para el local y para el admin, sin aviso.
  */
 class SoloElAdminEditaDireccionCorreoYPisoTest extends TestCase
 {
@@ -63,7 +62,8 @@ class SoloElAdminEditaDireccionCorreoYPisoTest extends TestCase
             ->assertFormFieldIsDisabled('piso')
             ->assertFormFieldIsDisabled('email')
             ->assertFormSet(['direccion' => 'Av. Santa Fe 3200', 'piso' => '1° A', 'email' => 'contacto@relax.com'])
-            ->assertSee('soporte@bodyfix.com');
+            ->assertSee('Para modificar la dirección o el piso, contactate con soporte@bodyfix.com.')
+            ->assertDontSee('el piso o el correo electrónico');
     }
 
     public function test_el_local_no_puede_cambiarlos_aunque_mande_los_datos(): void
@@ -97,15 +97,15 @@ class SoloElAdminEditaDireccionCorreoYPisoTest extends TestCase
         Livewire::test(ListLocals::class)->assertTableActionExists('editar');
     }
 
-    public function test_el_admin_cambia_la_direccion_elegida_en_el_buscador_el_piso_y_el_correo(): void
+    public function test_el_admin_cambia_la_direccion_elegida_en_el_buscador_y_el_piso(): void
     {
         $this->comoAdmin();
         Http::fake();
         $correoDeIngreso = $this->owner->email;
 
         Livewire::test(EditLocal::class, ['record' => $this->local->getKey()])
-            ->assertFormSet(['direccion' => 'Av. Santa Fe 3200', 'piso' => '1° A', 'email' => 'contacto@relax.com'])
-            ->fillForm(['direccion' => 'Defensa 900', 'piso' => '2° B', 'email' => 'nuevo@relax.com'])
+            ->assertFormSet(['direccion' => 'Av. Santa Fe 3200', 'piso' => '1° A'])
+            ->fillForm(['direccion' => 'Defensa 900', 'piso' => '2° B'])
             ->set('latitudElegida', -34.6205)
             ->set('longitudElegida', -58.3712)
             ->set('barrioElegido', 'San Telmo')
@@ -116,7 +116,7 @@ class SoloElAdminEditaDireccionCorreoYPisoTest extends TestCase
         $local = $this->local->fresh();
         $this->assertSame('Defensa 900', $local->direccion);
         $this->assertSame('2° B', $local->piso);
-        $this->assertSame('nuevo@relax.com', $local->email);
+        $this->assertSame('contacto@relax.com', $local->email);
         $this->assertSame('San Telmo', $local->localidad);
         $this->assertEqualsWithDelta(-34.6205, (float) $local->latitude, 0.0001);
         Http::assertNothingSent();
@@ -136,20 +136,16 @@ class SoloElAdminEditaDireccionCorreoYPisoTest extends TestCase
         $this->assertNull($this->local->fresh()->piso);
     }
 
-    public function test_el_correo_tiene_que_ser_valido_y_no_estar_usado_por_otro_local(): void
+    /** Cambio del 17/12/2026: el correo electrónico no lo puede modificar ni el admin (no está en el formulario). */
+    public function test_el_admin_no_puede_cambiar_el_correo_electronico(): void
     {
         $this->comoAdmin();
-        Local::query()->create(['user_id' => User::factory()->create()->id, 'nombre_local' => 'Otro', 'direccion' => 'Calle 1', 'email' => 'ocupado@mail.com', 'cuit' => '30799999999', 'telefono' => '1100000000', 'localidad' => 'Palermo']);
 
         Livewire::test(EditLocal::class, ['record' => $this->local->getKey()])
-            ->fillForm(['email' => 'no-es-un-mail'])
+            ->assertFormFieldDoesNotExist('email')
+            ->set('data.email', 'nuevo@relax.com')
             ->call('save')
-            ->assertHasFormErrors(['email']);
-
-        Livewire::test(EditLocal::class, ['record' => $this->local->getKey()])
-            ->fillForm(['email' => 'ocupado@mail.com'])
-            ->call('save')
-            ->assertHasFormErrors(['email']);
+            ->assertHasNoFormErrors();
 
         $this->assertSame('contacto@relax.com', $this->local->fresh()->email);
     }

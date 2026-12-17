@@ -14,7 +14,7 @@ class ViewLocal extends ViewRecord
     {
         return [
             Actions\Action::make('editar')
-                ->label('Editar dirección, piso y correo')
+                ->label('Editar dirección y piso')
                 ->icon('heroicon-o-pencil-square')
                 ->url(fn (): string => LocalResource::getUrl('edit', ['record' => $this->record])),
 
