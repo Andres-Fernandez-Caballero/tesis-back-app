@@ -13,6 +13,11 @@ class ViewLocal extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            Actions\Action::make('editar')
+                ->label('Editar dirección, piso y correo')
+                ->icon('heroicon-o-pencil-square')
+                ->url(fn (): string => LocalResource::getUrl('edit', ['record' => $this->record])),
+
             Actions\Action::make('suspender')
                 ->label('Suspender local')
                 ->icon('heroicon-o-no-symbol')

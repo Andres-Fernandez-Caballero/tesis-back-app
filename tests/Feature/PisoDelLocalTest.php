@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Enums\LocalRegistrationStatus;
 use App\Enums\Role;
 use App\Filament\Admin\Resources\LocalRegistrationResource\Pages\ListLocalRegistrations;
-use App\Filament\App\Pages\LocalConfiguracion;
+use App\Filament\Admin\Resources\LocalResource\Pages\EditLocal;
 use App\Models\Local;
 use App\Models\LocalRegistration;
 use App\Models\User;
@@ -86,15 +86,19 @@ class PisoDelLocalTest extends TestCase
         $this->assertSame('3° B', Local::where('local_registration_id', $registration->id)->first()->piso);
     }
 
-    public function test_mi_local_permite_cargar_cambiar_y_borrar_el_piso(): void
+    /** Cambio del 17/12/2026: el piso lo carga, cambia y borra solo el admin. */
+    public function test_el_admin_puede_cargar_cambiar_y_borrar_el_piso(): void
     {
-        $this->actingAs($this->owner);
-        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $admin = User::factory()->create();
+        $admin->assignRole(Role::ADMIN);
+        $this->actingAs($admin);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
 
-        Livewire::test(LocalConfiguracion::class)->fillForm(['piso' => '5° A'])->call('save');
+        Livewire::test(EditLocal::class, ['record' => $this->local->getKey()])
+            ->fillForm(['piso' => '5° A'])->call('save');
         $this->assertSame('5° A', $this->local->fresh()->piso);
 
-        Livewire::test(LocalConfiguracion::class)
+        Livewire::test(EditLocal::class, ['record' => $this->local->getKey()])
             ->assertFormSet(['piso' => '5° A'])
             ->fillForm(['piso' => ''])
             ->call('save');

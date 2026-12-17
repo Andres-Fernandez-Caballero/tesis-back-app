@@ -39,12 +39,13 @@ class Therapist extends Model
         $attributes = (array) $attributes;
 
         if (isset($attributes['type'])) {
-            $class = '\\App\\Models\\' . $attributes['type'];
+            $class = '\\App\\Models\\'.$attributes['type'];
 
             if (class_exists($class)) {
                 $instance = (new $class)->newInstance([], true);
                 $instance->setRawAttributes($attributes, true);
                 $instance->setConnection($connection ?: $this->getConnectionName());
+
                 return $instance;
             }
         }
@@ -55,6 +56,12 @@ class Therapist extends Model
     public function announcements(): HasMany
     {
         return $this->hasMany(Announcement::class);
+    }
+
+    /** CU010: reseñas de los turnos que atendió (therapist_score es opcional). */
+    public function reviews(): HasMany
+    {
+        return $this->hasMany(\App\Models\Review::class, 'therapist_id');
     }
 
     public function availabilities(): HasMany

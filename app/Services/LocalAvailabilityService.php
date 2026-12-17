@@ -94,8 +94,12 @@ class LocalAvailabilityService
             ->addMinutes($local->slot_duration_minutes)
             ->format('H:i');
 
+        // CU003 (17/12/2026): promedio y cantidad de estrellas que le dieron al masajista.
+        $calificado = fn ($q) => $q->whereNotNull('therapist_score');
         $query = $local->therapists()
             ->with('especialidades')
+            ->withAvg(['reviews as avg_therapist_score' => $calificado], 'therapist_score')
+            ->withCount(['reviews as therapist_reviews_count' => $calificado])
             ->where('activo', true);
 
         if ($especialidadId) {

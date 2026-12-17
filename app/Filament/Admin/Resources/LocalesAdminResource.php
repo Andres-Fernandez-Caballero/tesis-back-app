@@ -16,13 +16,20 @@ class LocalesAdminResource extends Resource
 {
     protected static ?string $model = Local::class;
 
-    protected static ?string $slug            = 'locales';
-    protected static ?string $navigationIcon  = 'heroicon-o-building-storefront';
-    protected static ?string $navigationLabel = 'Locales';
-    protected static ?string $pluralModelLabel = 'Locales';
-    protected static ?string $modelLabel       = 'Local';
-    protected static ?string $navigationGroup  = 'Gestión de usuarios';
-    protected static ?int    $navigationSort   = 2;
+    protected static ?string $slug = 'locales';
+
+    protected static ?string $navigationIcon = 'heroicon-o-building-storefront';
+
+    // Cambio del 17/12/2026: "Cuenta de locales", para no confundirla con "Locales" del grupo Locales.
+    protected static ?string $navigationLabel = 'Cuenta de locales';
+
+    protected static ?string $pluralModelLabel = 'Cuenta de locales';
+
+    protected static ?string $modelLabel = 'Cuenta de local';
+
+    protected static ?string $navigationGroup = 'Gestión de usuarios';
+
+    protected static ?int $navigationSort = 2;
 
     public static function canViewAny(): bool
     {
@@ -41,14 +48,11 @@ class LocalesAdminResource extends Resource
 
                 Tables\Columns\TextColumn::make('responsable')
                     ->label('Responsable')
-                    ->getStateUsing(fn (Local $record): string =>
-                        trim(($record->user?->name ?? '') . ' ' . ($record->user?->last_name ?? '')) ?: '—'
+                    ->getStateUsing(fn (Local $record): string => trim(($record->user?->name ?? '').' '.($record->user?->last_name ?? '')) ?: '—'
                     )
-                    ->searchable(query: fn ($query, string $search) =>
-                        $query->whereHas('user', fn ($q) =>
-                            $q->where('name', 'like', "%{$search}%")
-                              ->orWhere('last_name', 'like', "%{$search}%")
-                        )
+                    ->searchable(query: fn ($query, string $search) => $query->whereHas('user', fn ($q) => $q->where('name', 'like', "%{$search}%")
+                        ->orWhere('last_name', 'like', "%{$search}%")
+                    )
                     ),
 
                 Tables\Columns\TextColumn::make('user.email')
@@ -81,13 +85,11 @@ class LocalesAdminResource extends Resource
                     ->label('Cambiar contraseña')
                     ->icon('heroicon-o-key')
                     ->color('warning')
-                    ->modalHeading(fn (Local $record): string =>
-                        'Cambiar contraseña — ' . $record->nombre_local
+                    ->modalHeading(fn (Local $record): string => 'Cambiar contraseña — '.$record->nombre_local
                     )
-                    ->modalDescription(fn (Local $record): string =>
-                        'Establecé una nueva contraseña para ' .
-                        trim(($record->user?->name ?? '') . ' ' . ($record->user?->last_name ?? '')) .
-                        ' (' . ($record->user?->email ?? '—') . '). ' .
+                    ->modalDescription(fn (Local $record): string => 'Establecé una nueva contraseña para '.
+                        trim(($record->user?->name ?? '').' '.($record->user?->last_name ?? '')).
+                        ' ('.($record->user?->email ?? '—').'). '.
                         'El usuario deberá cambiarla en su próximo acceso al portal.'
                     )
                     ->modalSubmitActionLabel('Guardar contraseña')
@@ -118,7 +120,7 @@ class LocalesAdminResource extends Resource
                         }
 
                         $record->user->update([
-                            'password'             => Hash::make($data['password']),
+                            'password' => Hash::make($data['password']),
                             'must_change_password' => true,
                         ]);
 

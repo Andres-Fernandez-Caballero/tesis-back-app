@@ -2,7 +2,9 @@
 
 namespace Tests\Feature\Filament;
 
-use App\Filament\App\Pages\LocalConfiguracion;
+use App\Enums\Role;
+use App\Filament\Admin\Resources\LocalResource\Pages\EditLocal;
+use App\Models\User;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -11,7 +13,8 @@ use Tests\Concerns\CreaReservaPagada;
 use Tests\TestCase;
 
 /**
- * CU015/CU013 — el local edita su dirección en "Configuración". Ya no carga
+ * CU015/CU013 — la dirección del local se edita en el panel del admin (desde el
+ * 17/12/2026 el local ya no puede cambiarla; la pide a soporte). Ya no se cargan
  * coordenadas a mano: al cambiar la dirección o el barrio se ubica sola en el
  * mapa. Flujo alternativo: Google no la encuentra → quedan sin coordenadas
  * (no se dejan las viejas, que serían de otra dirección) y se avisa.
@@ -27,8 +30,10 @@ class ConfiguracionUbicacionDelLocalTest extends TestCase
         config(['services.google.maps_api_key' => 'server-key']);
         $this->crearEscenario();
         $this->local->update(['localidad' => 'Palermo', 'latitude' => -34.58, 'longitude' => -58.42]);
-        $this->actingAs($this->owner);
-        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $admin = User::factory()->create();
+        $admin->assignRole(Role::ADMIN);
+        $this->actingAs($admin);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
     }
 
     private function fakeGoogle(?array $location): void
@@ -40,7 +45,7 @@ class ConfiguracionUbicacionDelLocalTest extends TestCase
 
     public function test_la_pagina_no_pide_latitud_ni_longitud(): void
     {
-        Livewire::test(LocalConfiguracion::class)
+        Livewire::test(EditLocal::class, ['record' => $this->local->getKey()])
             ->assertFormFieldDoesNotExist('latitude')
             ->assertFormFieldDoesNotExist('longitude');
     }
@@ -49,7 +54,7 @@ class ConfiguracionUbicacionDelLocalTest extends TestCase
     {
         $this->fakeGoogle(['lat' => -34.6037, 'lng' => -58.3816]);
 
-        Livewire::test(LocalConfiguracion::class)
+        Livewire::test(EditLocal::class, ['record' => $this->local->getKey()])
             ->fillForm(['direccion' => 'Av. Corrientes 1234', 'localidad' => 'San Nicolás'])
             ->call('save')
             ->assertNotified('Cambios guardados correctamente');
@@ -63,7 +68,7 @@ class ConfiguracionUbicacionDelLocalTest extends TestCase
     {
         Http::fake();
 
-        Livewire::test(LocalConfiguracion::class)
+        Livewire::test(EditLocal::class, ['record' => $this->local->getKey()])
             ->fillForm(['descripcion' => 'Nueva descripción'])
             ->call('save');
 
@@ -75,7 +80,7 @@ class ConfiguracionUbicacionDelLocalTest extends TestCase
     {
         $this->fakeGoogle(null);
 
-        Livewire::test(LocalConfiguracion::class)
+        Livewire::test(EditLocal::class, ['record' => $this->local->getKey()])
             ->fillForm(['direccion' => 'Calle Inventada 99999'])
             ->call('save')
             ->assertNotified('Guardado, pero no pudimos ubicar la dirección en el mapa');
@@ -83,14 +88,14 @@ class ConfiguracionUbicacionDelLocalTest extends TestCase
         $this->assertNull($this->local->fresh()->latitude);
     }
 
-    // CU015: en "Mi Local" la dirección se elige en el buscador de Google
+    // CU015: en la edición del admin la dirección se elige en el buscador de Google
     // (como en la landing) y el pin usa las coordenadas de la sugerencia.
 
     public function test_la_direccion_elegida_en_el_buscador_usa_sus_coordenadas_sin_geocodificar(): void
     {
         Http::fake();
 
-        Livewire::test(LocalConfiguracion::class)
+        Livewire::test(EditLocal::class, ['record' => $this->local->getKey()])
             ->fillForm(['direccion' => 'Defensa 900', 'localidad' => 'San Telmo'])
             ->set('latitudElegida', -34.6205)
             ->set('longitudElegida', -58.3712)
@@ -107,7 +112,7 @@ class ConfiguracionUbicacionDelLocalTest extends TestCase
     {
         $this->fakeGoogle(['lat' => -34.6037, 'lng' => -58.3816]);
 
-        Livewire::test(LocalConfiguracion::class)
+        Livewire::test(EditLocal::class, ['record' => $this->local->getKey()])
             ->fillForm(['direccion' => 'Av. Corrientes 1234', 'localidad' => 'San Nicolás'])
             ->set('latitudElegida', -34.4800)   // Vicente López
             ->set('longitudElegida', -58.5000)
@@ -120,7 +125,7 @@ class ConfiguracionUbicacionDelLocalTest extends TestCase
     {
         config(['services.google.maps_browser_key' => 'browser-key']);
 
-        Livewire::test(LocalConfiguracion::class)
+        Livewire::test(EditLocal::class, ['record' => $this->local->getKey()])
             ->assertSeeHtml('direccion-caba.js')
             ->assertSeeHtml('maps.googleapis.com/maps/api/js?key=browser-key');
     }
@@ -130,14 +135,14 @@ class ConfiguracionUbicacionDelLocalTest extends TestCase
 
     public function test_el_barrio_no_se_puede_editar_a_mano(): void
     {
-        Livewire::test(LocalConfiguracion::class)->assertFormFieldIsDisabled('localidad');
+        Livewire::test(EditLocal::class, ['record' => $this->local->getKey()])->assertFormFieldIsDisabled('localidad');
     }
 
     public function test_el_barrio_de_la_direccion_elegida_se_guarda(): void
     {
         Http::fake();
 
-        Livewire::test(LocalConfiguracion::class)
+        Livewire::test(EditLocal::class, ['record' => $this->local->getKey()])
             ->fillForm(['direccion' => 'Defensa 900'])
             ->set('latitudElegida', -34.6205)
             ->set('longitudElegida', -58.3712)
@@ -151,7 +156,7 @@ class ConfiguracionUbicacionDelLocalTest extends TestCase
     {
         Http::fake();
 
-        Livewire::test(LocalConfiguracion::class)
+        Livewire::test(EditLocal::class, ['record' => $this->local->getKey()])
             ->fillForm(['direccion' => 'Defensa 900'])
             ->set('latitudElegida', -34.6205)
             ->set('longitudElegida', -58.3712)
@@ -171,7 +176,7 @@ class ConfiguracionUbicacionDelLocalTest extends TestCase
             ],
         ]]])]);
 
-        Livewire::test(LocalConfiguracion::class)
+        Livewire::test(EditLocal::class, ['record' => $this->local->getKey()])
             ->fillForm(['direccion' => 'Av. Cabildo 2000'])
             ->call('save');
 
@@ -180,7 +185,7 @@ class ConfiguracionUbicacionDelLocalTest extends TestCase
 
     public function test_el_mapa_muestra_la_direccion_elegida_antes_de_guardar(): void
     {
-        Livewire::test(LocalConfiguracion::class)
+        Livewire::test(EditLocal::class, ['record' => $this->local->getKey()])
             ->set('latitudElegida', -34.6205)
             ->set('longitudElegida', -58.3712)
             ->assertSeeHtml(urlencode('-34.6205,-58.3712'));

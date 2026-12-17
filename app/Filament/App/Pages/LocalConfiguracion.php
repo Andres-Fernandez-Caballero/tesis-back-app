@@ -4,6 +4,7 @@ namespace App\Filament\App\Pages;
 
 use App\Enums\Role;
 use App\Filament\App\Concerns\RequiresActiveSubscription;
+use App\Filament\Concerns\UbicaDireccionDelLocal;
 use Filament\Forms;
 use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Forms\Contracts\HasForms;
@@ -16,6 +17,10 @@ class LocalConfiguracion extends Page implements HasForms
 {
     use InteractsWithForms;
     use RequiresActiveSubscription;
+    use UbicaDireccionDelLocal;
+
+    /** Cambio del 17/12/2026: estos datos solo los modifica el admin. */
+    public const AVISO_SOPORTE = 'Para modificar la dirección, el piso o el correo electrónico, contactate con soporte@bodyfix.com.';
 
     protected static ?string $navigationIcon = 'heroicon-o-building-storefront';
 
@@ -30,14 +35,6 @@ class LocalConfiguracion extends Page implements HasForms
     public ?array $data = [];
 
     public ?array $passwordData = [];
-
-    /** Coordenadas de la dirección elegida en el buscador de Google (las setea el JS). */
-    public ?float $latitudElegida = null;
-
-    public ?float $longitudElegida = null;
-
-    /** Barrio de la dirección elegida en el buscador (lo setea el JS). */
-    public ?string $barrioElegido = null;
 
     public static function canAccess(): bool
     {
@@ -108,33 +105,34 @@ class LocalConfiguracion extends Page implements HasForms
                             ->tel()
                             ->maxLength(50),
 
+                        // Cambio del 17/12/2026: dirección, piso y correo los cambia solo el admin.
+                        Forms\Components\Placeholder::make('aviso_soporte')
+                            ->hiddenLabel()
+                            ->content(self::AVISO_SOPORTE)
+                            ->columnSpanFull(),
+
                         Forms\Components\TextInput::make('direccion')
                             ->label('Dirección')
-                            ->placeholder('Empezá a escribir: Av. Corrientes 1234')
-                            ->helperText('Elegí la dirección de la lista: el barrio y el mapa se completan solos.')
-                            ->autocomplete('off')
-                            ->required()
-                            ->maxLength(255)
+                            ->disabled()
+                            ->dehydrated(false)
                             ->columnSpanFull(),
 
                         Forms\Components\TextInput::make('piso')
-                            ->label('Piso / Depto. (opcional)')
-                            ->placeholder('Ej: 3° B')
-                            ->maxLength(30),
+                            ->label('Piso / Depto.')
+                            ->disabled()
+                            ->dehydrated(false),
 
                         // El barrio no se edita a mano: lo completa la dirección elegida.
                         Forms\Components\Select::make('localidad')
                             ->label('Barrio (CABA)')
-                            ->helperText('Se completa solo con la dirección.')
                             ->disabled()
                             ->dehydrated(false)
                             ->options($this->localidades()),
 
                         Forms\Components\TextInput::make('email')
                             ->label('Correo electrónico de contacto')
-                            ->email()
-                            ->required()
-                            ->maxLength(255),
+                            ->disabled()
+                            ->dehydrated(false),
 
                         Forms\Components\TextInput::make('instagram')
                             ->label('Instagram')
@@ -150,34 +148,11 @@ class LocalConfiguracion extends Page implements HasForms
 
                 // CU013/CU015: la ubicación se calcula sola desde la dirección y el barrio (sin coordenadas a mano).
                 Forms\Components\Section::make('Ubicación en el mapa')
-                    ->description('Se mueve sola cuando elegís una dirección. Guardá para que la vean los clientes.')
+                    ->description('Así ven los clientes tu local en el mapa de la app.')
                     ->schema([
                         Forms\Components\Placeholder::make('mapa')
                             ->label('')
-                            ->content(function () {
-                                $local = auth()->user()?->local;
-
-                                // Recién elegida en el buscador: se muestra ya, antes de guardar.
-                                if ($this->latitudElegida !== null && $this->longitudElegida !== null) {
-                                    $lat = $this->latitudElegida;
-                                    $lng = $this->longitudElegida;
-                                } else {
-                                    $lat = $local?->latitude;
-                                    $lng = $local?->longitude;
-                                }
-
-                                if (! $lat || ! $lng) {
-                                    return 'Todavía no pudimos ubicar tu local en el mapa. Revisá que la dirección tenga calle y altura, y el barrio.';
-                                }
-
-                                $q = urlencode($lat.','.$lng);
-
-                                return new \Illuminate\Support\HtmlString(
-                                    '<iframe title="Ubicación del local" src="https://www.google.com/maps?q='.$q.'&z=16&output=embed" '
-                                    .'style="width:100%;height:260px;border:0;border-radius:12px" loading="lazy"></iframe>'
-                                    .'<p style="margin-top:.5rem;font-size:.85rem;color:#6b7280">Así ven los clientes tu local en el mapa de la app. Si el punto no coincide, revisá la dirección.</p>'
-                                );
-                            }),
+                            ->content(fn () => $this->mapaDelLocal(auth()->user()?->local)),
                     ]),
 
                 Forms\Components\Section::make('Configuración de turnos')
@@ -209,41 +184,10 @@ class LocalConfiguracion extends Page implements HasForms
             return;
         }
 
+        // Dirección, piso y correo no se guardan desde acá (campos bloqueados, sin dehydrate).
         $state = $this->form->getState();
-        $local->fill($state);
-
-        // Si cambió la dirección o el barrio, se vuelve a ubicar en el mapa. Si Google no la
-        // encuentra, se borran las coordenadas viejas (eran de otra dirección).
-        $ubicado = true;
-        if ($local->isDirty('direccion') || ! $local->latitude) {
-            // Si la eligió en el buscador, se usan las coordenadas y el barrio de la
-            // sugerencia (solo si caen en CABA); si no, se geocodifica la dirección.
-            $elegida = $this->latitudElegida !== null && $this->longitudElegida !== null
-                && \App\Services\Geo\CabaBounds::contains($this->latitudElegida, $this->longitudElegida);
-
-            $coords = $elegida
-                ? ['lat' => $this->latitudElegida, 'lng' => $this->longitudElegida, 'barrio' => \App\Support\BarriosCaba::match($this->barrioElegido)]
-                : app(\App\Services\Geo\GoogleGeocoder::class)->geocode($local->direccion, null); // sin el barrio viejo: puede no corresponder
-
-            $local->latitude = $coords['lat'] ?? null;
-            $local->longitude = $coords['lng'] ?? null;
-            $local->localidad = $coords['barrio'] ?? $local->localidad;
-            $ubicado = $coords !== null;
-        }
-
+        $local->fill(collect($state)->except(['direccion', 'piso', 'email', 'localidad'])->all());
         $local->save();
-        $this->latitudElegida = $this->longitudElegida = null;
-        $this->barrioElegido = null;
-        $this->data['localidad'] = $local->localidad;
-
-        if (! $ubicado) {
-            Notification::make()->warning()
-                ->title('Guardado, pero no pudimos ubicar la dirección en el mapa')
-                ->body('Revisá que tenga calle y altura (por ejemplo: Av. Corrientes 1234) y el barrio correcto.')
-                ->send();
-
-            return;
-        }
 
         Notification::make()->success()->title('Cambios guardados correctamente')->send();
     }

@@ -145,6 +145,12 @@ class LocalResource extends Resource
                 Tables\Actions\ViewAction::make()
                     ->label('Ver'),
 
+                // Cambio del 17/12/2026: solo el admin edita dirección, piso y correo.
+                Tables\Actions\Action::make('editar')
+                    ->label('Editar')
+                    ->icon('heroicon-o-pencil-square')
+                    ->url(fn (Local $record): string => static::getUrl('edit', ['record' => $record])),
+
                 Tables\Actions\Action::make('suspender')
                     ->label('Suspender')
                     ->icon('heroicon-o-no-symbol')
@@ -199,6 +205,7 @@ class LocalResource extends Resource
         return [
             'index' => Pages\ListLocals::route('/'),
             'view' => Pages\ViewLocal::route('/{record}'),
+            'edit' => Pages\EditLocal::route('/{record}/edit'),
         ];
     }
 }
